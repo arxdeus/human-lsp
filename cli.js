@@ -4,8 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { loadConfig, supported, isIgnored } = require('./config');
-const { analyze } = require('./analyzer');
+const { loadConfig, isIgnored } = require('./config');
+const { supports, analyze } = require('./languages');
 const { compareReports } = require('./gate');
 
 const usage = `Usage:
@@ -16,7 +16,7 @@ const usage = `Usage:
 By default, scan the current directory. Gate emits JSON and only passes
 when diagnostics improve without regressions, or both reports are clean.`;
 
-function scan(targets, root) {
+async function scan(targets, root) {
   const config = loadConfig(root);
   const files = new Set();
   const diagnostics = [];
@@ -28,7 +28,7 @@ function scan(targets, root) {
       const stat = fs.lstatSync(filename);
       if (stat.isDirectory()) {
         for (const child of fs.readdirSync(filename).sort()) collect(path.join(filename, child));
-      } else if (stat.isFile() && supported.test(filename)) {
+      } else if (stat.isFile() && supports(filename)) {
         files.add(filename);
       } else if (explicit) {
         throw new Error('expected a supported source file or a directory (symlinks are not followed)');
@@ -40,7 +40,8 @@ function scan(targets, root) {
   for (const target of targets) collect(path.resolve(root, target), true);
   for (const filename of [...files].sort()) {
     try {
-      for (const diagnostic of analyze(fs.readFileSync(filename, 'utf8'), { filename, rules: config.rules, throwOnParseError: true })) {
+      const findings = await analyze(fs.readFileSync(filename, 'utf8'), { filename, rules: config.rules, throwOnParseError: true });
+      for (const diagnostic of findings) {
         diagnostics.push({ ...diagnostic, path: relative(filename) });
       }
     } catch (error) {
@@ -55,7 +56,7 @@ function json(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-function main(args) {
+async function main(args) {
   if (args.length === 0 || ['--help', '-h', 'help'].includes(args[0])) {
     console.log(usage);
     return 0;
@@ -80,7 +81,7 @@ function main(args) {
   }
   const format = values.format ?? 'text';
   if (!['text', 'json'].includes(format)) throw new Error('--format must be text or json');
-  const report = scan(positionals.length ? positionals : ['.'], process.cwd());
+  const report = await scan(positionals.length ? positionals : ['.'], process.cwd());
   if (command === 'check') {
     if (format === 'json') json(report);
     else {
@@ -107,9 +108,9 @@ function main(args) {
   return result.status === 'improved' || (result.status === 'unchanged' && report.diagnostics.length === 0) ? 0 : 1;
 }
 
-try {
-  process.exitCode = main(process.argv.slice(2));
-} catch (error) {
+main(process.argv.slice(2)).then(code => {
+  process.exitCode = code;
+}).catch(error => {
   console.error(`human-lsp: ${error.message}`);
   process.exitCode = 2;
-}
+});

@@ -27,8 +27,7 @@ function loadConfig(directory) {
   return { rules, ignore };
 }
 
-const supported = /\.(?:[cm]?[jt]s|jsx|tsx)$/i;
-const ignoredNames = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage']);
+const ignoredNames = new Set(['.git', 'node_modules', '.dart_tool', 'dist', 'build', 'coverage']);
 
 function isIgnored(directory, filename, ignore) {
   const relative = path.relative(directory, filename);
@@ -39,4 +38,4 @@ function isIgnored(directory, filename, ignore) {
   });
 }
 
-module.exports = { loadConfig, supported, isIgnored };
+module.exports = { loadConfig, isIgnored };
