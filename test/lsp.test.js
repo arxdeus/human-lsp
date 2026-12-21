@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
-const { analyze } = require('../analyzer.js');
+const { analyze } = require('../languages');
 
 function frame(method, params, id) {
   const body = JSON.stringify({ jsonrpc: '2.0', method, params, id });
@@ -52,9 +52,21 @@ async function runServer(t, chunks, { endInput = false } = {}) {
 
 test('stdio LSP opens, changes, closes, and shuts down', { timeout: 5000 }, async t => {
   const uri = 'file:///test.js';
-  const text = '/* 😀 */ if (a && b && c && d && e) act();';
-  const expected = analyze(text);
-  assert.ok(expected.length, 'fixture should trigger the analyzer');
+  const text = [
+    'function run() {',
+    '  if (a) {',
+    '    if (b) {',
+    '      if (c) {',
+    '        if (d) {',
+    '          act("😀");',
+    '        }',
+    '      }',
+    '    }',
+    '  }',
+    '}',
+  ].join('\n');
+  const expected = await analyze(text, { filename: 'test.js' });
+  assert.ok(expected.some(item => item.rule === 'nesting'), 'fixture should trigger visual nesting');
   const open = frame('textDocument/didOpen', { textDocument: { uri, version: 1, text } });
   const split = open.indexOf(Buffer.from('😀')) + 1;
   const { code, messages } = await runServer(t, [
@@ -105,7 +117,7 @@ test('stdio LSP exits with status 1 before shutdown', { timeout: 5000 }, async t
 });
 
 async function checkDartDiagnostics(t, uri, options) {
-  const text = 'void run(bool flag) {\n  if (flag) { print(flag); }\n}';
+  const text = 'void run(bool flag) {\n  print(flag);\n}';
   const { code, messages } = await runServer(t, [Buffer.concat([
     frame('initialize', {
       initializationOptions: { rules: { nesting: 0 } },
@@ -139,7 +151,7 @@ test('stdio LSP publishes Dart file diagnostics in document version order', { ti
 test('stdio LSP retains the Dart language ID for changes to untitled buffers', { timeout: 10000 },
   t => checkDartDiagnostics(t, 'untitled:Untitled-1'));
 
-test('stdio LSP uses workspace configuration and filename-specific syntax', { timeout: 5000 }, async t => {
+test('stdio LSP uses workspace configuration and ignores configured paths', { timeout: 5000 }, async t => {
   const fs = require('node:fs');
   const os = require('node:os');
   const { pathToFileURL } = require('node:url');
@@ -148,7 +160,7 @@ test('stdio LSP uses workspace configuration and filename-specific syntax', { ti
   fs.writeFileSync(path.join(root, '.human-lsp.json'), JSON.stringify({ rules: { nesting: 0 }, ignore: ['generated'] }));
   const open = file => frame('textDocument/didOpen', { textDocument: {
     uri: pathToFileURL(path.join(root, file)).href,
-    text: 'const x = <number>value; if (x) act();',
+    text: 'const x = <number>value;\nif (x) {\n  act();\n}',
   } });
   const { code, messages } = await runServer(t, [Buffer.concat([
     frame('initialize', { rootUri: pathToFileURL(root).href }, 0),
