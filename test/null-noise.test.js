@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { scanLines } = require('../visual-lines');
 const { analyzeNullNoise } = require('../visual-null');
+const { analyze } = require('../visual');
 
 function findings(source, limit = 3) {
   const found = [];
@@ -51,4 +52,18 @@ ready ? a?.b?.c : d?.e?.f
 a?.b?.c
 d?.e?.f`), []);
   assert.deepEqual(findings('a?.b?.call(c?.d?.e)?.f?.g'), [[4, 0, 0]]);
+});
+
+test('flat fallbacks with simple fields stay readable after naming the deep path', () => {
+  const title = "return displayName ?? profile?.name ?? user?.email ?? 'Guest';";
+  assert.deepEqual(findings(title), []);
+  assert.deepEqual(findings(title, 2), [[3, 0, 0]]);
+  assert.deepEqual(findings('a ?? b ?? c ?? d ?? e'), [[4, 0, 0]]);
+});
+
+test('independent checks stay separate and a row of fallbacks only gets one warning', () => {
+  assert.deepEqual(findings('if (a?.x && b?.y && c?.z && d?.t) work();'), []);
+  const source = 'return a ?? b ?? c ?? d ?? e;';
+  assert.deepEqual(analyze(source).map(d => d.rule), ['null-safety-noise']);
+  assert.deepEqual(analyze(source, { rules: { 'null-safety-noise': false } }).map(d => d.rule), ['dense-condition']);
 });

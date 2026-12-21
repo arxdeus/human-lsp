@@ -35,6 +35,10 @@ const DEFAULT_LIMITS = Object.freeze({
   'async-chain': 2,
   'async-for-each': 0,
   'await-in-batch': 0,
+  'async-argument-soup': 1,
+  'null-safety-noise': 3,
+  'flag-driven-flow': 1,
+  'negative-first-branch': 3,
 });
 
 function resolveLimits(overrides) {

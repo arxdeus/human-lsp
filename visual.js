@@ -15,6 +15,9 @@ const { analyzeNames } = require('./visual-names');
 const { analyzeAwait } = require('./visual-await');
 const { analyzeContinuations } = require('./visual-continuations');
 const { analyzeAsyncGroups } = require('./visual-async-groups');
+const { analyzeFlags } = require('./visual-flags');
+const { analyzeNegativeBranches } = require('./visual-negative');
+const { analyzeNullNoise } = require('./visual-null');
 
 const callLike = /\b(?!(?:if|for|while|switch|catch|with|return)\b)[A-Za-z_$][\w$]*(?:\s*<[^>]+>)?\s*\(/;
 const callbackEnd = /(?:\(|,)\s*(?:\([^()]*\)|[\w$]+)\s*(?:async\s*)?(?:=>\s*)?\{\s*$/;
@@ -28,10 +31,10 @@ function analyze(source, options = {}) {
   const active = name => limits[name] !== false;
 
   function report(rule, measure, start, end, message, suggestion, customAnchor) {
-    if (!active(rule) || measure <= limits[rule]) return;
+    if (!active(rule) || measure <= limits[rule]) return false;
     const from = lines[start];
     const to = lines[end];
-    if (!from || !to) return;
+    if (!from || !to) return false;
     const anchor = customAnchor ?? (from.code.trim() || from.text.trim()).replace(/\s+/gu, ' ');
     const key = JSON.stringify([rule, anchor]);
     const occurrence = occurrences.get(key) ?? 0;
@@ -42,6 +45,7 @@ function analyze(source, options = {}) {
       endLine: end + 1, endColumn: to.text.length + 1,
       fingerprint: createHash('sha256').update(JSON.stringify([key, occurrence])).digest('hex'),
     });
+    return true;
   }
 
   const tiers = [];
@@ -72,6 +76,16 @@ function analyze(source, options = {}) {
     report('statement-load', band.count, band.first, band.last,
       'Many rows compete for attention at this indentation level',
       'Extract a coherent phase, or give related operations a visual grouping. Preserve order and scope.');
+  }
+
+  // Only suppress a pure ?? row if the more specific diagnostic was emitted.
+  const nullRows = new Set();
+  if (active('null-safety-noise') && /[?!]/.test(source)) {
+    analyzeNullNoise(lines, (rule, measure, start, end, ...details) => {
+      if (report(rule, measure, start, end, ...details)) {
+        for (let row = start; row <= end; row++) nullRows.add(row);
+      }
+    });
   }
 
   for (let i = 0; i < lines.length; i++) {
@@ -111,8 +125,10 @@ function analyze(source, options = {}) {
       'Extract named handlers or use sequential async/await where behavior permits.');
 
     const logic = (visibleCode.match(/&&|\|\||\?\?(?!=)/g) ?? []).length;
-    report('dense-condition', logic, i, i, 'Several decisions are packed into the same row',
-      'Name the predicates or arrange the terms on separate readable rows.');
+    if (!nullRows.has(i) || /&&|\|\|/.test(visibleCode)) {
+      report('dense-condition', logic, i, i, 'Several decisions are packed into the same row',
+        'Name the predicates or arrange the terms on separate readable rows.');
+    }
     const ternaries = (visibleCode.match(/\s\?\s/g) ?? []).length;
     report('nested-ternary', ternaries, i, i, 'Several ternary branches share one row',
       'Use named values, an if/else or a clearer multi-line layout.');
@@ -134,7 +150,9 @@ function analyze(source, options = {}) {
   analyzeChains(lines, report);
   analyzeStages(lines, report);
   analyzeNames(lines, report);
-  if ((active('nested-await') || active('mixed-async-style')) && source.includes('await')) {
+  if (active('flag-driven-flow') && source.includes('if')) analyzeFlags(lines, report);
+  if (active('negative-first-branch') && source.includes('else')) analyzeNegativeBranches(lines, report);
+  if (source.includes('await') && ['nested-await', 'mixed-async-style', 'async-argument-soup'].some(active)) {
     analyzeAwait(lines, report);
   }
   if (active('async-chain') && /\b(?:then|catchError|whenComplete|catch|finally)\b/.test(source)) {

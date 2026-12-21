@@ -1,6 +1,6 @@
 'use strict';
 
-const tokens = /\?\?=|\?\?|\?\.(?!\d)|\?\[(?!\s*\])|!==?|===?|=>|[\p{ID_Continue}$]+|\S/gu;
+const tokens = /\?\?=|\?\?|\?\.(?!\d)|\?\[(?!\s*\])|!==?|===?|=>|&&|\|\||[\p{ID_Continue}$]+|\S/gu;
 const operand = /^(?:[\p{ID_Continue}$]+|[@)\]}])$/u;
 const prefix = /^(?:return|throw|yield|await|case|typeof|void|new|in|is|as)$/;
 const continues = /^(?:\?\?|\?\.|\?\[|\.)$/;
@@ -13,7 +13,11 @@ function analyzeNullNoise(lines, report) {
 
   function finish() {
     if (expression?.count) {
-      report('null-safety-noise', expression.count, expression.start, expression.end,
+      // Flat alternatives like name ?? profile?.name ?? user?.email are
+      // still easy to scan. Count decisions, not each single field access.
+      const flat = expression.fallbacks >= 2 && !expression.complex;
+      const measure = flat ? expression.fallbacks : expression.count;
+      report('null-safety-noise', measure, expression.start, expression.end,
         'Many null checks and assertions obscure which value is used',
         'Name an intermediate value or use a guard, preserving lazy fallback evaluation.');
     }
@@ -29,7 +33,7 @@ function analyzeNullNoise(lines, report) {
         value = false;
       }
       first = false;
-      if (/^(?:[,;?:=]|=>|\?\?=)$/.test(token)) {
+      if (/^(?:[,;?:=]|=>|\?\?=|&&|\|\|)$/.test(token)) {
         finish();
         value = false;
       } else {
@@ -40,11 +44,19 @@ function analyzeNullNoise(lines, report) {
             expression = frame.outer;
           }
         }
-        expression ??= { start: row, count: 0 };
+        expression ??= { start: row, count: 0, fallbacks: 0, fields: 0 };
         expression.end = row;
         const assertion = token === '!' && value && !/^\s*:/.test(code.slice(match.index + 1));
-        if (assertion || token === '??' || token === '?.' || (token === '?[' && value)) {
+        if (token === '??') {
           expression.count++;
+          expression.fallbacks++;
+          expression.fields = 0;
+        } else if (token === '?.') {
+          expression.count++;
+          if (++expression.fields > 1) expression.complex = true;
+        } else if (assertion || (token === '?[' && value)) {
+          expression.count++;
+          expression.complex = true;
         }
         // Calls and indexes suspend their receiver. Plain parentheses keep
         // the same expression, as in (user?.profile ?? guest)?.name!.

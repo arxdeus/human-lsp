@@ -11,6 +11,40 @@ const { compareReports } = require('../gate');
 const fixture = file => join(__dirname, '../examples/dart', file);
 const rules = (source, overrides) => analyze(source, { rules: overrides }).map(item => item.rule);
 
+test('awaited arguments count once per sibling, including named and generic calls', () => {
+  const source = `await connect<User>(
+  id: await readId(),
+  // token: await fake(),
+  token: await readToken() ?? await fallback(),
+  name: await readName(),
+);`;
+  const diagnostics = analyze(source, { filename: 'session.dart' });
+  assert.deepEqual(diagnostics.map(d => [d.rule, d.measure, d.line, d.endLine]), [
+    ['async-argument-soup', 3, 1, 6],
+  ]);
+  assert.match(diagnostics[0].suggestion, /evaluation order/);
+  assert.deepEqual(rules(source, { 'async-argument-soup': 3 }), ['nested-await']);
+  assert.deepEqual(rules(source, { 'async-argument-soup': false }), ['nested-await']);
+  assert.deepEqual(rules(source, { 'nested-await': false }), ['async-argument-soup']);
+  assert.deepEqual(rules('send(await a(), await b());'), ['async-argument-soup']);
+  assert.deepEqual(rules('await send(await get(await id()), await b());'), ['async-argument-soup', 'nested-await']);
+});
+
+test('callback bodies, records, batches and other calls are not sibling arguments', () => {
+  for (const source of [
+    'send(await id(), () async => await token());',
+    'send(async () => await id(), async () => await token());',
+    'send(await id(), async () => { await token(); });',
+    'send(await id() ?? await fallback());',
+    'send(await id(), "await token()");',
+    'send(first(await id()), second(await token()));',
+    'return (await id(), await token());',
+    'final ids = [await first(), await second()];',
+  ]) assert.deepEqual(rules(source), [], source);
+  assert.deepEqual(rules('send(await a(), () async => await b(), await c());'), ['async-argument-soup']);
+  assert.deepEqual(rules('await Future.wait([await a(), await b()]);'), ['await-in-batch']);
+});
+
 test('one nested-await points from the outer to the deepest argument, including wrapped calls', () => {
   const source = `await save(
   await load(
