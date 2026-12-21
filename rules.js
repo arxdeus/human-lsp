@@ -12,6 +12,11 @@ const DEFAULT_LIMITS = Object.freeze({
   'statement-load': 12,
   'scattered-declarations': 3,
   'mixed-declarations': 1,
+  'repeated-wrapper': 2,
+  'positional-flags': 1,
+  'busy-switch': 2,
+  'guard-wall': 2,
+  'guard-run': 4,
 });
 
 function resolveLimits(overrides) {

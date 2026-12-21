@@ -4,6 +4,9 @@ const { createHash } = require('node:crypto');
 const { resolveLimits } = require('./rules');
 const { scanLines, displayWidth } = require('./visual-lines');
 const { analyzeDeclarations } = require('./visual-declarations');
+const { analyzeCalls } = require('./visual-calls');
+const { analyzeSwitches } = require('./visual-switch');
+const { analyzeGuards } = require('./visual-guards');
 
 const callLike = /\b(?!(?:if|for|while|switch|catch|with|return)\b)[A-Za-z_$][\w$]*(?:\s*<[^>]+>)?\s*\(/;
 const callbackEnd = /(?:\(|,)\s*(?:\([^()]*\)|[\w$]+)\s*(?:async\s*)?(?:=>\s*)?\{\s*$/;
@@ -115,6 +118,9 @@ function analyze(source, options = {}) {
   for (const rule of episodes.keys()) finishEpisode(rule);
   while (bands.length) reportBand(bands.pop());
   analyzeDeclarations(lines, report);
+  analyzeCalls(lines, report);
+  analyzeSwitches(lines, report);
+  analyzeGuards(lines, report);
   return diagnostics.sort((a, b) => a.line - b.line || a.column - b.column || a.rule.localeCompare(b.rule));
 }
 
