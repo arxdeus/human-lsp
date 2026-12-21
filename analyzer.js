@@ -110,6 +110,8 @@ function analyze(source, options = {}) {
     const { start, end } = node.loc
     diagnostics.push({
       rule,
+      measure,
+      limit: limits[rule],
       message: `${message} (${measure}, limit ${limits[rule]}).`,
       suggestion,
       line: start.line,

@@ -21,6 +21,8 @@ test('control nesting ignores plain blocks, else-if chains and enclosing functio
   assert.equal(diagnostics.length, 1)
   assert.deepEqual(diagnostics[0], {
     rule: 'nesting',
+    measure: 3,
+    limit: 2,
     message: 'Control flow is deeply nested (3, limit 2).',
     suggestion: 'Use guard clauses or extract a named function to flatten this control flow.',
     line: 5,

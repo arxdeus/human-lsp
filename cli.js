@@ -63,7 +63,7 @@ function main(args) {
   const [command, ...rest] = args;
   if (command === 'lsp') {
     if (rest.length) throw new Error('lsp takes no arguments');
-    require('./lsp').start();
+    require('./lsp');
     return 0;
   }
   if (command !== 'check' && command !== 'gate') throw new Error(`Unknown command: ${command}`);

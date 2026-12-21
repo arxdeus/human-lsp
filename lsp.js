@@ -2,6 +2,8 @@
 'use strict';
 
 const { analyze } = require('./analyzer.js');
+const { fileURLToPath } = require('node:url');
+const { loadConfig, supported, isIgnored } = require('./config');
 
 const documents = new Set();
 const headerEnd = '\r\n\r\n';
@@ -10,6 +12,8 @@ let contentLength = null;
 let initialized = false;
 let shuttingDown = false;
 let options = {};
+let root = process.cwd();
+let config;
 let sendVersion = false;
 
 function send(message) {
@@ -29,7 +33,11 @@ function publish(uri, diagnostics, version) {
 
 function updateDocument({ uri, version }, text) {
   documents.add(uri);
-  const diagnostics = analyze(text, options).map(diagnostic => ({
+  let filename;
+  try { filename = fileURLToPath(uri); } catch { /* Untitled documents have no file path. */ }
+  const findings = filename && (!supported.test(filename) || isIgnored(root, filename, config.ignore))
+    ? [] : analyze(text, { ...options, filename, throwOnParseError: false });
+  const diagnostics = findings.map(diagnostic => ({
     range: {
       start: { line: diagnostic.line - 1, character: diagnostic.column - 1 },
       end: { line: diagnostic.endLine - 1, character: diagnostic.endColumn - 1 },
@@ -62,8 +70,16 @@ function dispatch(message) {
     return;
   }
   if (method === 'initialize' && request && !initialized) {
+    try {
+      const rootUri = params?.rootUri ?? params?.workspaceFolders?.[0]?.uri;
+      root = rootUri?.startsWith('file:') ? fileURLToPath(rootUri) : (params?.rootPath || process.cwd());
+      config = loadConfig(root);
+    } catch (cause) {
+      error(id, -32602, `Could not load human-lsp configuration: ${cause.message}`);
+      return;
+    }
     initialized = true;
-    options = params?.initializationOptions ?? {};
+    options = { rules: { ...config.rules, ...params?.initializationOptions?.rules } };
     sendVersion = params?.capabilities?.textDocument?.publishDiagnostics?.versionSupport === true;
     send({ id, result: { capabilities: { textDocumentSync: { openClose: true, change: 1 } } } });
     return;

@@ -29,7 +29,7 @@ function decode(buffer) {
 }
 
 async function runServer(t, chunks) {
-  const child = spawn(process.execPath, [path.join(__dirname, '../lsp.js')]);
+  const child = spawn(process.execPath, [path.join(__dirname, '../cli.js'), 'lsp']);
   t.after(() => child.kill());
   const output = [];
   const errors = [];
@@ -101,4 +101,25 @@ test('stdio LSP exits with status 1 before shutdown', { timeout: 5000 }, async t
   const { code, messages } = await runServer(t, [frame('exit')]);
   assert.equal(code, 1);
   assert.deepEqual(messages, []);
+});
+
+test('stdio LSP uses workspace configuration and filename-specific syntax', { timeout: 5000 }, async t => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { pathToFileURL } = require('node:url');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'human-lsp-workspace-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, '.human-lsp.json'), JSON.stringify({ rules: { nesting: 0 }, ignore: ['generated'] }));
+  const open = file => frame('textDocument/didOpen', { textDocument: {
+    uri: pathToFileURL(path.join(root, file)).href,
+    text: 'const x = <number>value; if (x) act();',
+  } });
+  const { code, messages } = await runServer(t, [Buffer.concat([
+    frame('initialize', { rootUri: pathToFileURL(root).href }, 0),
+    open('source.ts'), open('generated/source.ts'),
+    frame('shutdown', undefined, 1), frame('exit'),
+  ])]);
+  assert.equal(code, 0);
+  assert.deepEqual(messages[1].params.diagnostics.map(item => item.code), ['nesting']);
+  assert.deepEqual(messages[2].params.diagnostics, []);
 });
