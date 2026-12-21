@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { analyze } = require('../languages');
@@ -108,6 +109,23 @@ test('stdio LSP opens, changes, closes, and shuts down', { timeout: 5000 }, asyn
   assert.equal(messages[4].error.code, -32601);
   assert.deepEqual(messages[5], { jsonrpc: '2.0', id: 'stop', result: null });
   assert.equal(messages[6].error.code, -32600);
+});
+
+test('Dart LSP publishes four decision warnings and clears them after refactoring', { timeout: 5000 }, async t => {
+  const uri = 'file:///decisions.dart';
+  const fixture = layout => readFileSync(path.join(__dirname, `../examples/dart/decisions_${layout}.dart`), 'utf8');
+  const { code, messages } = await runServer(t, [
+    frame('initialize', { capabilities: {} }, 0),
+    frame('textDocument/didOpen', { textDocument: { uri, version: 1, languageId: 'dart', text: fixture('dense') } }),
+    frame('textDocument/didChange', { textDocument: { uri, version: 2 }, contentChanges: [{ text: fixture('clear') }] }),
+    frame('shutdown', undefined, 1),
+    frame('exit'),
+  ]);
+  assert.equal(code, 0);
+  assert.deepEqual(messages[1].params.diagnostics.map(d => d.code), [
+    'null-safety-noise', 'async-argument-soup', 'flag-driven-flow', 'negative-first-branch',
+  ]);
+  assert.deepEqual(messages[2].params.diagnostics, []);
 });
 
 test('stdio LSP exits with status 1 before shutdown', { timeout: 5000 }, async t => {

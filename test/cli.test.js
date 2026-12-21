@@ -32,6 +32,31 @@ function dartFormat(source) {
   return result.stdout;
 }
 
+test('four Dart readability diagnostics survive formatting and resolve without replacements', t => {
+  if (spawnSync('dart', ['--version']).status !== 0) return t.skip('Dart SDK not installed');
+  const { write, run } = project(t);
+  const fixture = layout => fs.readFileSync(path.join(__dirname, `../examples/dart/decisions_${layout}.dart`), 'utf8');
+  const check = () => run('check', '--format', 'json');
+  const gate = () => run('gate', '--baseline', 'before.json');
+  const dense = dartFormat(fixture('dense'));
+  write('sample.dart', dense);
+  const baseline = check();
+  assert.equal(baseline.status, 1, baseline.stderr);
+  const issues = JSON.parse(baseline.stdout).diagnostics;
+  assert.deepEqual(issues.map(d => [d.rule, d.measure]), [
+    ['null-safety-noise', 9], ['async-argument-soup', 2],
+    ['flag-driven-flow', 2], ['negative-first-branch', 4],
+  ]);
+  write('before.json', baseline.stdout);
+  write('sample.dart', dartFormat(dense));
+  assert.equal(JSON.parse(gate().stdout).status, 'unchanged');
+  write('sample.dart', dartFormat(fixture('clear')));
+  const accepted = gate();
+  assert.equal(accepted.status, 0, accepted.stderr || accepted.stdout);
+  assert.equal(JSON.parse(accepted.stdout).resolved.length, 4);
+  assert.equal(check().status, 0);
+});
+
 test('agent gate evaluates persisted layout after running Prettier', async t => {
   const { write, run } = project(t);
   const format = source => prettier.format(source, { parser: 'babel', semi: true });
