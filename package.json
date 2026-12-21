@@ -5,6 +5,10 @@
   "bin": { "human-lsp": "cli.js" },
   "scripts": { "test": "node --test" },
   "engines": { "node": ">=20" },
-  "dependencies": { "@babel/parser": "^7.28.5" },
+  "dependencies": {
+    "@babel/parser": "^7.28.5",
+    "@lumis-sh/wasm-dart": "0.26.8",
+    "web-tree-sitter": "0.26.8"
+  },
   "devDependencies": { "prettier": "^3.6.2" }
 }
