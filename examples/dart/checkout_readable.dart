@@ -1,9 +1,12 @@
-enum CheckoutStatus {
+sealed class CheckoutResult {
+  const CheckoutResult();
+}
+
+enum CheckoutFailure implements CheckoutResult {
   emptyCart,
   missingShippingAddress,
   invalidDiscount,
   invalidItem,
-  accepted,
 }
 
 class CheckoutItem {
@@ -30,50 +33,45 @@ class CheckoutOrder {
   final int discountPercent;
 }
 
-class CheckoutResult {
-  const CheckoutResult(
-    this.status, {
-    this.subtotalCents = 0,
-    this.discountCents = 0,
-    this.shippingCents = 0,
-    this.totalCents = 0,
+final class CheckoutSuccess extends CheckoutResult {
+  const CheckoutSuccess({
+    required this.subtotalCents,
+    required this.discountCents,
+    required this.shippingCents,
+    required this.totalCents,
   });
 
-  final CheckoutStatus status;
   final int subtotalCents;
   final int discountCents;
   final int shippingCents;
   final int totalCents;
 }
 
-CheckoutResult checkoutOrder(CheckoutOrder order) {
-  if (order.items.isEmpty) {
-    return const CheckoutResult(CheckoutStatus.emptyCart);
-  }
-  if (!order.hasShippingAddress) {
-    return const CheckoutResult(CheckoutStatus.missingShippingAddress);
-  }
-  if (order.discountPercent < 0 || order.discountPercent > 100) {
-    return const CheckoutResult(CheckoutStatus.invalidDiscount);
-  }
+CheckoutResult checkoutOrder(CheckoutOrder order) => switch (order) {
+  CheckoutOrder(:final items) when items.isEmpty => CheckoutFailure.emptyCart,
+  CheckoutOrder(hasShippingAddress: false) =>
+    CheckoutFailure.missingShippingAddress,
+  CheckoutOrder(discountPercent: < 0 || > 100) =>
+    CheckoutFailure.invalidDiscount,
+  _ => _priceCart(order.items, order.discountPercent),
+};
 
+CheckoutResult _priceCart(List<CheckoutItem> items, int discountPercent) {
   var subtotal = 0;
-  for (final item in order.items) {
-    if (item.sku.trim().isEmpty ||
-        item.quantity <= 0 ||
-        item.unitPriceCents < 0) {
-      return const CheckoutResult(CheckoutStatus.invalidItem);
-    }
+  for (final item in items) {
+    if (!_isValidItem(item)) return CheckoutFailure.invalidItem;
     subtotal += item.quantity * item.unitPriceCents;
   }
 
-  final discount = subtotal * order.discountPercent ~/ 100;
+  final discount = subtotal * discountPercent ~/ 100;
   final shipping = subtotal >= 5000 ? 0 : 499;
-  return CheckoutResult(
-    CheckoutStatus.accepted,
+  return CheckoutSuccess(
     subtotalCents: subtotal,
     discountCents: discount,
     shippingCents: shipping,
     totalCents: subtotal - discount + shipping,
   );
 }
+
+bool _isValidItem(CheckoutItem item) =>
+    item.sku.trim().isNotEmpty && item.quantity > 0 && item.unitPriceCents >= 0;
