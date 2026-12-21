@@ -72,6 +72,34 @@ function isTrivia(node) {
     (node.type === 'JSXExpressionContainer' && node.expression.type === 'JSXEmptyExpression')
 }
 
+function isControlBody(parent, edge) {
+  return parent?.type === 'IfStatement'
+    ? edge === 'consequent' || edge === 'alternate'
+    : CONTROL_FLOW.has(parent?.type) && edge === 'body'
+}
+
+function isLoopInitializer(parent, edge) {
+  return (parent?.type === 'ForStatement' && edge === 'init') ||
+    ((parent?.type === 'ForInStatement' || parent?.type === 'ForOfStatement') && edge === 'left')
+}
+
+function statementClutter(statements) {
+  let count = 0
+  let runs = 0
+  let inRun = false
+  for (const statement of statements) {
+    if (statement.type === 'EmptyStatement') continue
+    count++
+    if (statement.declare || statement.type === 'TSInterfaceDeclaration' ||
+        statement.type === 'TSTypeAliasDeclaration' || statement.type === 'TSDeclareFunction') continue
+    const declaration = statement.type === 'VariableDeclaration' || statement.type === 'FunctionDeclaration' ||
+      statement.type === 'ClassDeclaration' || statement.type === 'TSEnumDeclaration'
+    if (declaration && !inRun) runs++
+    inRun = declaration
+  }
+  return { count, runs }
+}
+
 function logicalOperators(root) {
   const pending = [root]
   let count = 0
@@ -95,7 +123,7 @@ function analyze(source, options = {}) {
 
   const diagnostics = []
   function report(rule, measure, node, path, message, suggestion) {
-    if (limits[rule] === false || measure <= limits[rule]) return
+    if (limits[rule] === false || limits[rule] === undefined || measure <= limits[rule]) return
     const { start, end } = node.loc
     diagnostics.push({
       rule,
@@ -122,6 +150,23 @@ function analyze(source, options = {}) {
       continue
     }
     const { type } = node
+
+    const statementList = type === 'BlockStatement' ? node.body
+      : type === 'SwitchCase' ? node.consequent : null
+    const statements = statementList ?? (isControlBody(parent, edge) ? [node] : null)
+    if (statements) {
+      const { count, runs } = statementClutter(statements)
+      report('statement-load', count + (node.directives?.length ?? 0), node, path, 'Body contains too many direct statements',
+        'Consider extracting a cohesive step into a named helper only if execution order, side effects, and scope are preserved.')
+      if (statementList) {
+        report('scattered-declarations', runs, node, path, 'Local declarations are scattered across this block',
+          'Keep each declaration near its use. Consider clarifying or extracting a cohesive step without moving initializers across intervening work or changing scope.')
+      }
+    }
+    if (type === 'VariableDeclaration' && !isLoopInitializer(parent, edge)) {
+      report('mixed-declarations', node.declarations.length, node, path, 'Variable statement combines multiple declarators',
+        'Use one declaration per statement, preserving declaration kind, scope, control flow, and initialization order.')
+    }
 
     if (FUNCTIONS.has(type)) {
       callbacks = callbackArg ? callbacks + 1 : 0
