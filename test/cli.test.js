@@ -9,55 +9,59 @@ const { test } = require('node:test');
 const prettier = require('prettier');
 
 const cli = path.resolve(__dirname, '../cli.js');
-const nested = `function processItem(){if(a){if(b){if(c){if(d){if(e){if(f){if(g){if(h){work()}}}}}}}}}`;
-const flat = `function processItem() { if (!(a && b)) return; if (!(c && d)) return; if (!(e && f)) return; if (!(g && h)) return; work(); }`;
+const nested = 'function processItem(){if(a){if(b){if(c){if(d){if(e){work()}}}}}}';
+const flat = 'function processItem(){if(!(a && b && c && d))return;if(!e)return;work()}';
+const nestedDart = 'void run(bool a,bool b,bool c,bool d){if(a){if(b){if(c){if(d){print("ok");}}}}}';
+const flatDart = 'void run(bool a,bool b,bool c,bool d){if(!a || !b || !c || !d)return;print("ok");}';
 
 function project(t) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'human-lsp-'));
   t.after(() => fs.rmSync(cwd, { force: true, recursive: true }));
-  const write = (file, contents) => fs.writeFileSync(path.join(cwd, file), contents);
+  const write = (file, contents) => {
+    const filename = path.join(cwd, file);
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, contents);
+  };
   const run = (...args) => spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
   return { write, run };
 }
 
-test('agent gate evaluates persisted output after formatting', async t => {
+function dartFormat(source) {
+  const result = spawnSync('dart', ['format', '--output=show', '--summary=none'], { input: source, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+test('agent gate evaluates persisted layout after running Prettier', async t => {
   const { write, run } = project(t);
-  write('item.js', nested);
+  const format = source => prettier.format(source, { parser: 'babel', semi: true });
+  const normalized = await format(nested);
+  write('item.js', normalized);
   const baseline = run('check', '--format', 'json');
-  assert.equal(baseline.status, 1, baseline.stderr);
+  assert.equal(baseline.status, 1, baseline.stderr || baseline.stdout);
   const before = JSON.parse(baseline.stdout);
-  assert.ok(before.diagnostics.length);
+  assert.ok(before.diagnostics.some(d => d.rule === 'nesting'));
   assert.ok(before.diagnostics.every(d => d.fingerprint && d.suggestion && d.path === 'item.js'));
   write('baseline.json', baseline.stdout);
 
-  const formatted = await prettier.format(nested, { parser: 'babel', semi: true });
-  write('item.js', formatted);
   const gate = () => run('gate', '--baseline', 'baseline.json');
-  const unchanged = gate();
-  assert.equal(unchanged.status, 1, unchanged.stderr);
-  assert.equal(JSON.parse(unchanged.stdout).status, 'unchanged');
-
-  write('item.js', await prettier.format(flat, { parser: 'babel', semi: true }));
+  write('item.js', await format(flat));
   const improved = gate();
   assert.equal(improved.status, 0, improved.stderr || improved.stdout);
   assert.equal(JSON.parse(improved.stdout).status, 'improved');
 
-  // Model a third-party fixer reintroducing exactly the shape the agent removed.
-  write('item.js', formatted);
+  // A whitespace-only change reverting to the baseline when Prettier reruns is not progress.
+  write('item.js', await format(nested.replaceAll('{', '{\n')));
   const reverted = gate();
-  assert.equal(reverted.status, 1, reverted.stderr);
+  assert.equal(reverted.status, 1, reverted.stderr || reverted.stdout);
   assert.equal(JSON.parse(reverted.stdout).status, 'unchanged');
-
-  write('item.js', 'function {');
-  const invalid = gate();
-  assert.equal(invalid.status, 2, invalid.stderr);
-  assert.equal(JSON.parse(invalid.stdout).status, 'invalid');
 });
 
 test('scan skips configured and generated directories and rejects a different file scope', t => {
   const { write, run } = project(t);
   write('.human-lsp.json', JSON.stringify({ ignore: ['ignored.js'] }));
-  write('ignored.js', 'not valid code !');
+  write('ignored.js', '  a()\n'.repeat(30));
+  write('.dart_tool/generated.dart', '  a()\n'.repeat(30));
   write('one.ts', 'const count: number = 1;');
   const checked = run('check', '--format', 'json');
   assert.equal(checked.status, 0, checked.stderr);
@@ -67,4 +71,26 @@ test('scan skips configured and generated directories and rejects a different fi
   const wrongScope = run('gate', '--baseline', 'baseline.json');
   assert.equal(wrongScope.status, 2, wrongScope.stderr);
   assert.equal(JSON.parse(wrongScope.stdout).status, 'invalid');
+});
+
+test('runs visual analysis across Dart and JavaScript with real dart format stability', t => {
+  if (spawnSync('dart', ['--version']).status !== 0) return t.skip('Dart SDK not installed');
+  const { write, run } = project(t);
+  write('sample.dart', dartFormat(nestedDart));
+  write('sample.js', 'const value = 42;');
+  const baseline = run('check', '--format', 'json');
+  assert.equal(baseline.status, 1, baseline.stderr || baseline.stdout);
+  const before = JSON.parse(baseline.stdout);
+  assert.deepEqual(before.files, ['sample.dart', 'sample.js']);
+  assert.ok(before.diagnostics.some(item => item.path === 'sample.dart' && item.rule === 'nesting'));
+  write('baseline.json', baseline.stdout);
+  const gate = () => run('gate', '--baseline', 'baseline.json');
+  write('sample.dart', dartFormat(nestedDart.replaceAll('{', '{\n')));
+  const reverted = gate();
+  assert.equal(reverted.status, 1, reverted.stderr || reverted.stdout);
+  assert.equal(JSON.parse(reverted.stdout).status, 'unchanged');
+  write('sample.dart', dartFormat(flatDart));
+  const improved = gate();
+  assert.equal(improved.status, 0, improved.stderr || improved.stdout);
+  assert.equal(JSON.parse(improved.stdout).status, 'improved');
 });

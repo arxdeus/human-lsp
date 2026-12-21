@@ -1,14 +1,17 @@
 {
   "name": "human-lsp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Structural readability diagnostics for humans and coding agents",
-  "bin": { "human-lsp": "cli.js" },
-  "scripts": { "test": "node --test" },
-  "engines": { "node": ">=20" },
-  "dependencies": {
-    "@babel/parser": "^7.28.5",
-    "@lumis-sh/wasm-dart": "0.26.8",
-    "web-tree-sitter": "0.26.8"
+  "bin": {
+    "human-lsp": "cli.js"
   },
-  "devDependencies": { "prettier": "^3.6.2" }
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2"
+  }
 }

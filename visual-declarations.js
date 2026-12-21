@@ -1,5 +1,7 @@
 'use strict';
 
+const { displayWidth } = require('./visual-lines');
+
 const identifier = '[A-Za-z_$][\\w$]*';
 const keyword = /^(?:(?:export|declare|late|static)\s+)*(?:let|const|var|final)\s+(?=[\w$\[({])/;
 const namedType = new RegExp(`^(?:(?:late|static)\\s+)*(?!return\\b|throw\\b|yield\\b|await\\b|new\\b|case\\b|else\\b|break\\b|continue\\b|in\\b|of\\b|type\\b|import\\b|export\\b)(?:${identifier}\\.)*${identifier}(?:\\s*<[\\w$.,?<>\\s]+>)?\\??\\s+(${identifier})(?=\\s*(?:=(?!=|>)|[,;}]|$))`);
@@ -102,7 +104,7 @@ function analyzeDeclarations(lines, report) {
       'Several declarations share one physical line',
       'Put one declaration on each line while preserving scope, control flow, and initialization order.');
     if (continued) continue;
-    const indent = /^[ \t]*/.exec(text)[0].replace(/\t/g, '    ').length;
+    const indent = displayWidth(/^[ \t]*/.exec(text)[0]);
     while (regions.length && regions.at(-1).indent > indent) finish(regions.pop());
     if (!regions.length || regions.at(-1).indent < indent) regions.push({ indent, runs: 0 });
     const region = regions.at(-1);

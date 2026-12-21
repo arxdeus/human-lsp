@@ -40,7 +40,7 @@ async function scan(targets, root) {
   for (const target of targets) collect(path.resolve(root, target), true);
   for (const filename of [...files].sort()) {
     try {
-      const findings = await analyze(fs.readFileSync(filename, 'utf8'), { filename, rules: config.rules, throwOnParseError: true });
+      const findings = await analyze(fs.readFileSync(filename, 'utf8'), { filename, rules: config.rules });
       for (const diagnostic of findings) {
         diagnostics.push({ ...diagnostic, path: relative(filename) });
       }

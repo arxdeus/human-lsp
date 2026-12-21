@@ -2,11 +2,16 @@
 
 const DEFAULT_LIMITS = Object.freeze({
   nesting: 3,
+  'visual-indent': 16,
+  'line-width': 100,
+  'visual-gap': 2,
   'callback-nesting': 2,
-  complexity: 10,
   'dense-condition': 3,
   'nested-ternary': 1,
   'nested-calls': 4,
+  'statement-load': 12,
+  'scattered-declarations': 3,
+  'mixed-declarations': 1,
 });
 
 function resolveLimits(overrides) {

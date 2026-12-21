@@ -36,7 +36,7 @@ async function updateDocument({ uri, version }, text) {
   try { filename = fileURLToPath(uri); } catch { /* Untitled documents have no file path. */ }
   const languageId = documents.get(uri) ?? (filename ? undefined : 'javascript');
   const findings = !supports(filename, languageId) || (filename && isIgnored(root, filename, config.ignore))
-    ? [] : await analyze(text, { ...options, filename, languageId, throwOnParseError: false });
+    ? [] : await analyze(text, { ...options, filename, languageId });
   const diagnostics = findings.map(diagnostic => ({
     range: {
       start: { line: diagnostic.line - 1, character: diagnostic.column - 1 },

@@ -34,7 +34,7 @@ node cli.js check --format json lib
 | `dense-condition` | 3 | Число `&&`, `\|\|` и `??` на одной строке |
 | `nested-ternary` | 1 | Число признаков тернарного выражения на одной строке |
 | `nested-calls` | 4 | Глубину визуально вложенных вызовов, например в дереве Flutter-виджетов |
-| `statement-load` | 12 | Число строк кода на одном уровне отступа в пределах одной области |
+| `statement-load` | 12 | Плотная группа строк кода на одном уровне отступа; пустая строка может отделить одну группу от другой |
 | `scattered-declarations` | 3 | Число раздельных групп объявлений в области отступа |
 | `mixed-declarations` | 1 | Число распознанных объявлений на одной физической строке |
 
@@ -67,6 +67,8 @@ node cli.js check examples/dart/control_nested.dart examples/dart/control_guards
 node cli.js check examples/dart/callback_nested.dart examples/dart/callback_named.dart
 # Глубокое дерево Flutter-виджетов и выделенные поддеревья
 node cli.js check examples/dart/widgets_nested.dart examples/dart/widgets_extracted.dart
+# Разрозненные и сжатые объявления, затем именованный этап и отдельные строки
+node cli.js check examples/dart/declarations_scattered.dart examples/dart/declarations_grouped.dart
 ```
 
 ## LSP и разработка

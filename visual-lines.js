@@ -1,8 +1,20 @@
 'use strict'
 
+function displayWidth(text) {
+  let column = 0
+  for (const ch of text) column += ch === '\t' ? 4 - column % 4 : 1
+  return column
+}
+
 // Keep physical columns, including UTF-16 offsets, without building a syntax tree.
-function scanLines(source, { filename } = {}) {
-  const dart = /\.dart$/i.test(filename ?? '')
+function scanLines(source, { filename = '', languageId } = {}) {
+  const dart = /\.dart$/i.test(filename) || languageId === 'dart'
+  const python = /\.py$/i.test(filename) || languageId === 'python'
+  const hashComments = python || /\.(?:rb|sh|bash|zsh|php)$/i.test(filename) ||
+    ['ruby', 'shellscript', 'php'].includes(languageId)
+  const dashComments = /\.(?:sql|lua)$/i.test(filename) || ['sql', 'lua'].includes(languageId)
+  const slashComments = (!hashComments && !dashComments) || /\.php$/i.test(filename) || languageId === 'php'
+  const blockComments = slashComments || /\.sql$/i.test(filename) || languageId === 'sql'
   let blockDepth = 0
   let delimiter = ''
   let raw = false
@@ -39,11 +51,11 @@ function scanLines(source, { filename } = {}) {
         } else {
           mask(i++, 1)
         }
-      } else if (pair === '//') {
+      } else if ((slashComments && pair === '//') || (hashComments && ch === '#') || (dashComments && pair === '--')) {
         comment = true
         mask(i, text.length - i)
         break
-      } else if (pair === '/*') {
+      } else if (blockComments && pair === '/*') {
         comment = true
         blockDepth = 1
         mask(i, 2)
@@ -54,7 +66,7 @@ function scanLines(source, { filename } = {}) {
         const quoteIndex = i + Number(rawStart)
         const quote = text[quoteIndex]
         if (quote === '"' || quote === "'" || (!dart && quote === '`')) {
-          delimiter = dart && text.startsWith(quote.repeat(3), quoteIndex) ? quote.repeat(3) : quote
+          delimiter = (dart || python) && text.startsWith(quote.repeat(3), quoteIndex) ? quote.repeat(3) : quote
           raw = rawStart
           const width = Number(rawStart) + delimiter.length
           mask(i, width)
@@ -75,4 +87,4 @@ function scanLines(source, { filename } = {}) {
   })
 }
 
-module.exports = { scanLines }
+module.exports = { scanLines, displayWidth }
