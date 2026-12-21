@@ -14,7 +14,7 @@ const usage = `Usage:
   human-lsp lsp
 
 By default, scan the current directory. Gate emits JSON and only passes
-when diagnostics improve without introducing new ones.`;
+when diagnostics improve without regressions, or both reports are clean.`;
 
 function scan(targets, root) {
   const config = loadConfig(root);
@@ -40,7 +40,7 @@ function scan(targets, root) {
   for (const target of targets) collect(path.resolve(root, target), true);
   for (const filename of [...files].sort()) {
     try {
-      for (const diagnostic of analyze(fs.readFileSync(filename, 'utf8'), { filename, rules: config.rules })) {
+      for (const diagnostic of analyze(fs.readFileSync(filename, 'utf8'), { filename, rules: config.rules, throwOnParseError: true })) {
         diagnostics.push({ ...diagnostic, path: relative(filename) });
       }
     } catch (error) {
