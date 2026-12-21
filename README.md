@@ -73,7 +73,7 @@ node cli.js check examples/dart/declarations_scattered.dart examples/dart/declar
 node cli.js check examples/dart/checkout_nested.dart examples/dart/checkout_readable.dart
 ```
 
-Команда `dart run examples/dart/checkout_compare.dart` сравнивает обе версии checkout на шести одинаковых входных данных. Тест `test/checkout-example.test.js` проверяет совпадение результатов и разницу в диагностике.
+Команда `dart run examples/dart/checkout_compare.dart` сравнивает обе версии checkout на девяти сценариях. В читаемой версии причины отказа возвращаются напрямую, без объекта с нулевыми суммами. Успешный результат представлен отдельным типом. Тест `test/checkout-example.test.js` проверяет совпадение результатов и разницу в диагностике. Ноль замечаний сам по себе не означает, что код читается лучше.
 
 ## LSP и разработка
 

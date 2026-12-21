@@ -30,7 +30,10 @@ test('both checkout versions produce identical results for the runnable scenario
     '(missingShippingAddress, 0, 0, 0, 0)',
     '(invalidDiscount, 0, 0, 0, 0)',
     '(invalidItem, 0, 0, 0, 0)',
+    '(invalidItem, 0, 0, 0, 0)',
+    '(invalidItem, 0, 0, 0, 0)',
     '(accepted, 4000, 400, 499, 4099)',
     '(accepted, 5000, 500, 0, 4500)',
+    '(accepted, 5000, 5000, 0, 0)',
   ]);
 });

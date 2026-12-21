@@ -7,8 +7,11 @@ void main() {
     (sku: 'tea', quantity: 2, price: 2000, address: false, discount: -1),
     (sku: 'tea', quantity: 2, price: 2000, address: true, discount: -1),
     (sku: ' ', quantity: 2, price: 2000, address: true, discount: 10),
+    (sku: 'tea', quantity: 0, price: 2000, address: true, discount: 10),
+    (sku: 'tea', quantity: 2, price: -1, address: true, discount: 10),
     (sku: 'tea', quantity: 2, price: 2000, address: true, discount: 10),
     (sku: 'tea', quantity: 2, price: 2500, address: true, discount: 10),
+    (sku: 'tea', quantity: 2, price: 2500, address: true, discount: 100),
   ];
   for (final (index, input) in cases.indexed) {
     final old = before.checkoutOrder(
@@ -32,13 +35,16 @@ void main() {
       old.shippingCents,
       old.totalCents,
     );
-    final newValues = (
-      updated.status.name,
-      updated.subtotalCents,
-      updated.discountCents,
-      updated.shippingCents,
-      updated.totalCents,
-    );
+    final newValues = switch (updated) {
+      after.CheckoutFailure(:final name) => (name, 0, 0, 0, 0),
+      after.CheckoutSuccess(
+        :final subtotalCents,
+        :final discountCents,
+        :final shippingCents,
+        :final totalCents,
+      ) =>
+        ('accepted', subtotalCents, discountCents, shippingCents, totalCents),
+    };
     if (oldValues != newValues) {
       throw StateError('Case $index: $oldValues != $newValues');
     }
