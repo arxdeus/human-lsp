@@ -47,14 +47,23 @@ final class CheckoutSuccess extends CheckoutResult {
   final int totalCents;
 }
 
-CheckoutResult checkoutOrder(CheckoutOrder order) => switch (order) {
-  CheckoutOrder(:final items) when items.isEmpty => CheckoutFailure.emptyCart,
-  CheckoutOrder(hasShippingAddress: false) =>
-    CheckoutFailure.missingShippingAddress,
-  CheckoutOrder(discountPercent: < 0 || > 100) =>
-    CheckoutFailure.invalidDiscount,
-  _ => _priceCart(order.items, order.discountPercent),
-};
+CheckoutResult checkoutOrder(CheckoutOrder order) {
+  final failure = _validateOrder(order);
+  if (failure != null) return failure;
+
+  return _priceCart(order.items, order.discountPercent);
+}
+
+CheckoutFailure? _validateOrder(CheckoutOrder order) {
+  if (order.items.isEmpty) return CheckoutFailure.emptyCart;
+  if (!order.hasShippingAddress) return CheckoutFailure.missingShippingAddress;
+  if (!_isValidDiscount(order.discountPercent)) {
+    return CheckoutFailure.invalidDiscount;
+  }
+  return null;
+}
+
+bool _isValidDiscount(int percent) => percent >= 0 && percent <= 100;
 
 CheckoutResult _priceCart(List<CheckoutItem> items, int discountPercent) {
   var subtotal = 0;
