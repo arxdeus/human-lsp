@@ -94,3 +94,25 @@ test('runs visual analysis across Dart and JavaScript with real dart format stab
   assert.equal(improved.status, 0, improved.stderr || improved.stdout);
   assert.equal(JSON.parse(improved.stdout).status, 'improved');
 });
+
+test('Dart formatter and gate accept grouped independent reads without a new warning', t => {
+  if (spawnSync('dart', ['--version']).status !== 0) return t.skip('Dart SDK not installed');
+  const { write, run } = project(t);
+  const file = 'summary.dart';
+  const signature = 'String label(({String name, String email}) user, ({int price, int qty}) product) {';
+  const name = 'final name = user.name;';
+  const email = 'final email = user.email;';
+  const price = 'final price = product.price;';
+  const qty = 'final qty = product.qty;';
+  const result = "return '$name ($email): ${price * qty}';\n}";
+  const show = (...rows) => dartFormat([signature, ...rows, result].join('\n'));
+  write(file, show(name, price, email, qty));
+  const before = run('check', '--format', 'json');
+  assert.equal(before.status, 1, before.stderr || before.stdout);
+  assert.deepEqual(JSON.parse(before.stdout).diagnostics.map(d => d.rule), ['mixed-contexts']);
+  write('before.json', before.stdout);
+  write(file, show(name, email, '', price, qty));
+  const gate = run('gate', '--baseline', 'before.json');
+  assert.equal(gate.status, 0, gate.stderr || gate.stdout);
+  assert.equal(JSON.parse(gate.stdout).status, 'improved');
+});

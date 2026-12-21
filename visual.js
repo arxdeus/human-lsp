@@ -7,6 +7,11 @@ const { analyzeDeclarations } = require('./visual-declarations');
 const { analyzeCalls } = require('./visual-calls');
 const { analyzeSwitches } = require('./visual-switch');
 const { analyzeGuards } = require('./visual-guards');
+const { analyzeRepetition } = require('./visual-repetition');
+const { analyzeContext } = require('./visual-context');
+const { analyzeChains } = require('./visual-chains');
+const { analyzeStages } = require('./visual-stages');
+const { analyzeNames } = require('./visual-names');
 
 const callLike = /\b(?!(?:if|for|while|switch|catch|with|return)\b)[A-Za-z_$][\w$]*(?:\s*<[^>]+>)?\s*\(/;
 const callbackEnd = /(?:\(|,)\s*(?:\([^()]*\)|[\w$]+)\s*(?:async\s*)?(?:=>\s*)?\{\s*$/;
@@ -121,6 +126,11 @@ function analyze(source, options = {}) {
   analyzeCalls(lines, report);
   analyzeSwitches(lines, report);
   analyzeGuards(lines, report);
+  analyzeRepetition(lines, report);
+  analyzeContext(lines, report);
+  analyzeChains(lines, report);
+  analyzeStages(lines, report);
+  analyzeNames(lines, report);
   return diagnostics.sort((a, b) => a.line - b.line || a.column - b.column || a.rule.localeCompare(b.rule));
 }
 

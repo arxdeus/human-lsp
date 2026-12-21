@@ -17,6 +17,19 @@ const DEFAULT_LIMITS = Object.freeze({
   'busy-switch': 2,
   'guard-wall': 2,
   'guard-run': 4,
+  'mixed-contexts': 2,
+  'missing-group-gap': 1,
+  'sparse-declarations': 2,
+  'horizontal-nesting': 3,
+  'long-chain': 6,
+  'fragmented-helpers': 2,
+  'mixed-abstraction': 1,
+  'distant-use': 5,
+  'double-negative': 0,
+  'lookalike-names': 1,
+  'echo-comment': 0,
+  'magic-literal': 2,
+  'redundant-type': 2,
 });
 
 function resolveLimits(overrides) {

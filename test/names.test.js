@@ -83,3 +83,17 @@ let itemO = 2;`, 'sample.ts'), [['lookalike-names', 2, 0, 1]]);
   assert.deepEqual(reports('if not is_disabled: # !isDisabled', 'sample.py'),
     [['double-negative', 1, 0, 0]]);
 });
+
+test('a multiline initializer is not work between declaration and first use', () => {
+  const source = `void show() {
+  final values = [
+    read(),
+    read(),
+    read(),
+    read(),
+    read(),
+  ];
+  print(values);
+}`;
+  assert.deepEqual(reports(source), [['distant-use', 1, 1, 8]]);
+});

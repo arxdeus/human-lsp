@@ -21,6 +21,22 @@ function checkNegations(code, index, report) {
 function analyzeNames(lines, report) {
   const active = new Map();
   const scopes = [];
+  // A seven-line initializer followed by an immediate use has no intervening
+  // work. Track its closing row rather than counting its own rows as distance.
+  const ends = new Map();
+  const openings = [];
+  const lastWork = [];
+  const lastDeclaration = [];
+  for (const [index, { code }] of lines.entries()) {
+    lastWork[index] = lastWork[index - 1] ?? -1;
+    lastDeclaration[index] = lastDeclaration[index - 1] ?? -1;
+    if (declaration.test(code)) lastDeclaration[index] = index;
+    else if (code.trim()) lastWork[index] = index;
+    for (const [symbol] of code.matchAll(/[()[\]{}]/g)) {
+      if ('([{'.includes(symbol)) openings.push(index);
+      else if (openings.length) ends.set(openings.pop(), index);
+    }
+  }
 
   function enter(fields = false) {
     scopes.push({ fields, previous: new Map(), groups: new Map() });
@@ -63,7 +79,11 @@ function analyzeNames(lines, report) {
       if (/(?:\.|->|::)\s*$/.test(expression.slice(0, token.index)) ||
           /^\s*:(?!:)/.test(expression.slice(token.index + name.length))) continue;
       binding.used = true;
-      report('distant-use', index - binding.index, binding.index, index,
+      const end = ends.get(binding.index) ?? binding.index;
+      if (end > index) continue;
+      // Do not undo useful grouping when only other declarations intervene.
+      if (lastDeclaration[index - 1] > end && lastWork[index - 1] <= end) continue;
+      report('distant-use', index - end, binding.index, index,
         `First visible use of ${name} is far from its declaration`,
         'Clarify the connection with a descriptive name or comment. Preserve evaluation order.');
     }
