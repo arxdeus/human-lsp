@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 
-const { analyze } = require('./analyzer.js');
+const { analyze, supports } = require('./languages');
 const { fileURLToPath } = require('node:url');
-const { loadConfig, supported, isIgnored } = require('./config');
+const { loadConfig, isIgnored } = require('./config');
 
-const documents = new Set();
+const documents = new Map();
 const headerEnd = '\r\n\r\n';
 let pending = Buffer.alloc(0);
 let contentLength = null;
@@ -31,12 +31,12 @@ function publish(uri, diagnostics, version) {
   send({ method: 'textDocument/publishDiagnostics', params });
 }
 
-function updateDocument({ uri, version }, text) {
-  documents.add(uri);
+async function updateDocument({ uri, version }, text) {
   let filename;
   try { filename = fileURLToPath(uri); } catch { /* Untitled documents have no file path. */ }
-  const findings = filename && (!supported.test(filename) || isIgnored(root, filename, config.ignore))
-    ? [] : analyze(text, { ...options, filename, throwOnParseError: false });
+  const languageId = documents.get(uri) ?? (filename ? undefined : 'javascript');
+  const findings = !supports(filename, languageId) || (filename && isIgnored(root, filename, config.ignore))
+    ? [] : await analyze(text, { ...options, filename, languageId, throwOnParseError: false });
   const diagnostics = findings.map(diagnostic => ({
     range: {
       start: { line: diagnostic.line - 1, character: diagnostic.column - 1 },
@@ -52,7 +52,7 @@ function updateDocument({ uri, version }, text) {
   publish(uri, diagnostics, version);
 }
 
-function dispatch(message) {
+async function dispatch(message) {
   if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
     error(null, -32600, 'Invalid Request');
     return;
@@ -62,8 +62,7 @@ function dispatch(message) {
   if (method === 'exit' && !request) {
     // Let stdout drain any responses generated in the same input chunk.
     process.exitCode = shuttingDown ? 0 : 1;
-    process.stdin.destroy();
-    return;
+    return false;
   }
   if (shuttingDown) {
     if (request) error(id, -32600, 'Server has shut down');
@@ -105,13 +104,16 @@ function dispatch(message) {
   if (typeof document?.uri !== 'string') return;
   switch (method) {
     case 'textDocument/didOpen':
-      if (typeof document.text === 'string') updateDocument(document, document.text);
+      if (typeof document.text === 'string') {
+        documents.set(document.uri, document.languageId);
+        await updateDocument(document, document.text);
+      }
       break;
     case 'textDocument/didChange': {
       if (!documents.has(document.uri)) break;
       const changes = params.contentChanges;
       const last = Array.isArray(changes) ? changes[changes.length - 1] : undefined;
-      if (typeof last?.text === 'string' && !last.range) updateDocument(document, last.text);
+      if (typeof last?.text === 'string' && !last.range) await updateDocument(document, last.text);
       break;
     }
     case 'textDocument/didClose':
@@ -120,34 +122,40 @@ function dispatch(message) {
   }
 }
 
-process.stdin.on('data', chunk => {
-  pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-  while (!process.stdin.destroyed) {
-    if (contentLength === null) {
-      const end = pending.indexOf(headerEnd);
-      if (end < 0) return;
-      const header = pending.toString('ascii', 0, end);
-      const match = /^Content-Length:[ \t]*(\d+)[ \t]*$/im.exec(header);
-      pending = pending.subarray(end + headerEnd.length);
-      contentLength = match ? Number(match[1]) : NaN;
-      if (!Number.isSafeInteger(contentLength)) {
-        error(null, -32700, 'Invalid Content-Length');
-        process.exitCode = 1;
-        process.stdin.destroy();
-        return;
+async function run() {
+  for await (const chunk of process.stdin) {
+    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+    while (!process.stdin.destroyed) {
+      if (contentLength === null) {
+        const end = pending.indexOf(headerEnd);
+        if (end < 0) break;
+        const header = pending.toString('ascii', 0, end);
+        const match = /^Content-Length:[ \t]*(\d+)[ \t]*$/im.exec(header);
+        pending = pending.subarray(end + headerEnd.length);
+        contentLength = match ? Number(match[1]) : NaN;
+        if (!Number.isSafeInteger(contentLength)) {
+          error(null, -32700, 'Invalid Content-Length');
+          process.exitCode = 1;
+          return;
+        }
       }
+      if (pending.length < contentLength) break;
+      const body = pending.toString('utf8', 0, contentLength);
+      pending = pending.subarray(contentLength);
+      contentLength = null;
+      let message;
+      try {
+        message = JSON.parse(body);
+      } catch {
+        error(null, -32700, 'Parse error');
+        continue;
+      }
+      if (await dispatch(message) === false) return;
     }
-    if (pending.length < contentLength) return;
-    const body = pending.toString('utf8', 0, contentLength);
-    pending = pending.subarray(contentLength);
-    contentLength = null;
-    let message;
-    try {
-      message = JSON.parse(body);
-    } catch {
-      error(null, -32700, 'Parse error');
-      continue;
-    }
-    dispatch(message);
   }
+}
+
+run().catch(cause => {
+  process.stderr.write(`human-lsp: ${cause.message}\n`);
+  process.exitCode = 1;
 });

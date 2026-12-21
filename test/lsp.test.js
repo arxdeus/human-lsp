@@ -103,6 +103,41 @@ test('stdio LSP exits with status 1 before shutdown', { timeout: 5000 }, async t
   assert.deepEqual(messages, []);
 });
 
+async function checkDartDiagnostics(t, uri) {
+  const text = 'void run(bool flag) {\n  if (flag) { print(flag); }\n}';
+  const { code, messages } = await runServer(t, [Buffer.concat([
+    frame('initialize', {
+      initializationOptions: { rules: { nesting: 0 } },
+      capabilities: { textDocument: { publishDiagnostics: { versionSupport: true } } },
+    }, 0),
+    frame('textDocument/didOpen', { textDocument: { uri, languageId: 'dart', version: 1, text } }),
+    frame('textDocument/didChange', { textDocument: { uri, version: 2 }, contentChanges: [{ text }] }),
+    frame('textDocument/didChange', {
+      textDocument: { uri, version: 3 },
+      contentChanges: [{ text: 'void run() { print(1); }' }],
+    }),
+    frame('textDocument/didClose', { textDocument: { uri } }),
+    frame('shutdown', undefined, 1), frame('exit'),
+  ])]);
+  assert.equal(code, 0);
+  assert.equal(messages.length, 6);
+  assert.equal(messages[1].method, 'textDocument/publishDiagnostics');
+  const { diagnostics } = messages[1].params;
+  assert.deepEqual(diagnostics.map(item => item.code), ['nesting']);
+  assert.equal(diagnostics[0].range.start.line, 1);
+  assert.deepEqual(messages[1].params, { uri, version: 1, diagnostics });
+  assert.deepEqual(messages[2].params, { uri, version: 2, diagnostics });
+  assert.deepEqual(messages[3].params, { uri, version: 3, diagnostics: [] });
+  assert.deepEqual(messages[4].params, { uri, diagnostics: [] });
+  assert.deepEqual(messages[5], { jsonrpc: '2.0', id: 1, result: null });
+}
+
+test('stdio LSP publishes Dart file diagnostics in document version order', { timeout: 10000 },
+  t => checkDartDiagnostics(t, 'file:///test.dart'));
+
+test('stdio LSP retains the Dart language ID for changes to untitled buffers', { timeout: 10000 },
+  t => checkDartDiagnostics(t, 'untitled:Untitled-1'));
+
 test('stdio LSP uses workspace configuration and filename-specific syntax', { timeout: 5000 }, async t => {
   const fs = require('node:fs');
   const os = require('node:os');
