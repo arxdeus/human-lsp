@@ -55,6 +55,11 @@ node cli.js check --format json lib
 | `echo-comment` | 0 | Комментарий, буквально повторяющий слова из имени вызова на следующей строке, например `// Save user` перед `saveUser(user)` |
 | `magic-literal` | 2 | Строки с одним и тем же числом больше единицы или коротким строковым ключом в сравнениях или вычислениях в пределах 20 строк |
 | `redundant-type` | 2 | Соседние строки вида `final User user = User();`, где тип повторяется в конструкторе |
+| `nested-await` | 1 | Глубину вложенных ожиданий, например `await save(await load())` |
+| `mixed-async-style` | 0 | Сочетание `await` и `.then(...)` в одном шаге |
+| `async-chain` | 2 | Число подряд идущих `.then`, `.catchError`, `.whenComplete`, `.catch` и `.finally` в одной цепочке |
+| `async-for-each` | 0 | Явно асинхронный колбэк внутри `.forEach(...)`, кроме `Future.forEach` |
+| `await-in-batch` | 0 | Элементы списка, начинающиеся с `await` внутри `Future.wait([...])` или `Promise.all([...])` |
 
 Чередование независимых `if` и действий не считается проблемой. При группировке переменных проверяйте зависимости и порядок побочных эффектов. Вывод типа допустим только там, где он не меняет тип и не противоречит настройкам линтера. Диагностики предлагают направление правки, но не удаляют комментарии и не меняют код самостоятельно.
 
@@ -95,9 +100,26 @@ node cli.js check examples/dart/widgets_nested.dart examples/dart/widgets_extrac
 node cli.js check examples/dart/declarations_scattered.dart examples/dart/declarations_grouped.dart
 # Несколько проблем читаемости в одном сценарии оформления заказа
 node cli.js check examples/dart/checkout_nested.dart examples/dart/checkout_readable.dart
+# Получение чека: вложенные ожидания и отдельные шаги
+node cli.js check examples/dart/async_compact.dart examples/dart/async_steps.dart
 ```
 
 Команда `dart run examples/dart/checkout_compare.dart` сравнивает обе версии checkout на девяти сценариях. В новой версии `checkoutOrder` отделяет проверку заказа от расчёта стоимости. Проверки заказа идут в порядке приоритета, а причины отказа возвращаются напрямую, без объекта с нулевыми суммами. Тест `test/checkout-example.test.js` проверяет совпадение результатов и разницу в диагностике. Ноль замечаний сам по себе не означает, что код читается лучше.
+
+### Асинхронные вызовы
+
+В первой версии приходится читать выражение из середины: сначала получить номер заказа, потом загрузить чек и только затем убрать пробелы. Во второй версии порядок чтения совпадает с порядком выполнения:
+
+```diff
+- return await loadReceipt(await readOrderId()).then((text) => text.trim());
++ final orderId = await readOrderId();
++ final receipt = await loadReceipt(orderId);
++ return receipt.trim();
+```
+
+В обоих файлах эти строки остаются внутри `try`, а `finally` ждёт `closeSession()`. Команда `dart run examples/dart/async_compare.dart` сравнивает порядок вызовов и результат при успехе и при ошибке на каждом из трёх этапов.
+
+Последовательные `await` сами по себе не считаются проблемой. Перед изменением `forEach` проверьте, ждёт ли конкретный API завершения колбэков. Удаление `await` из списка для `Promise.all` или `Future.wait` может изменить момент запуска операций и обработку ошибок. Не распараллеливайте работу только ради снятия предупреждения.
 
 ## LSP и разработка
 

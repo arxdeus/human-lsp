@@ -30,6 +30,11 @@ const DEFAULT_LIMITS = Object.freeze({
   'echo-comment': 0,
   'magic-literal': 2,
   'redundant-type': 2,
+  'nested-await': 1,
+  'mixed-async-style': 0,
+  'async-chain': 2,
+  'async-for-each': 0,
+  'await-in-batch': 0,
 });
 
 function resolveLimits(overrides) {

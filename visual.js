@@ -12,6 +12,9 @@ const { analyzeContext } = require('./visual-context');
 const { analyzeChains } = require('./visual-chains');
 const { analyzeStages } = require('./visual-stages');
 const { analyzeNames } = require('./visual-names');
+const { analyzeAwait } = require('./visual-await');
+const { analyzeContinuations } = require('./visual-continuations');
+const { analyzeAsyncGroups } = require('./visual-async-groups');
 
 const callLike = /\b(?!(?:if|for|while|switch|catch|with|return)\b)[A-Za-z_$][\w$]*(?:\s*<[^>]+>)?\s*\(/;
 const callbackEnd = /(?:\(|,)\s*(?:\([^()]*\)|[\w$]+)\s*(?:async\s*)?(?:=>\s*)?\{\s*$/;
@@ -131,6 +134,16 @@ function analyze(source, options = {}) {
   analyzeChains(lines, report);
   analyzeStages(lines, report);
   analyzeNames(lines, report);
+  if ((active('nested-await') || active('mixed-async-style')) && source.includes('await')) {
+    analyzeAwait(lines, report);
+  }
+  if (active('async-chain') && /\b(?:then|catchError|whenComplete|catch|finally)\b/.test(source)) {
+    analyzeContinuations(lines, report);
+  }
+  if ((active('async-for-each') && source.includes('forEach')) ||
+      (active('await-in-batch') && /\b(?:Future|Promise)\b/.test(source))) {
+    analyzeAsyncGroups(lines, report);
+  }
   return diagnostics.sort((a, b) => a.line - b.line || a.column - b.column || a.rule.localeCompare(b.rule));
 }
 
