@@ -50,8 +50,8 @@ async function runServer(t, chunks) {
 }
 
 test('stdio LSP opens, changes, closes, and shuts down', { timeout: 5000 }, async t => {
-  const uri = 'file:///test.md';
-  const text = '😀 In conclusion, it is important to note that we must delve into this multifaceted tapestry.';
+  const uri = 'file:///test.js';
+  const text = '/* 😀 */ if (a && b && c && d && e) act();';
   const expected = analyze(text);
   assert.ok(expected.length, 'fixture should trigger the analyzer');
   const open = frame('textDocument/didOpen', { textDocument: { uri, version: 1, text } });
@@ -62,7 +62,7 @@ test('stdio LSP opens, changes, closes, and shuts down', { timeout: 5000 }, asyn
     open.subarray(10, split),
     Buffer.concat([
       open.subarray(split),
-      frame('textDocument/didChange', { textDocument: { uri, version: 2 }, contentChanges: [{ text: 'Hi.' }] }),
+      frame('textDocument/didChange', { textDocument: { uri, version: 2 }, contentChanges: [{ text: 'act();' }] }),
       frame('textDocument/didClose', { textDocument: { uri } }),
       frame('example/unknown', {}, 1),
       frame('shutdown', undefined, 'stop'),
