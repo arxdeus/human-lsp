@@ -125,7 +125,7 @@ async function dispatch(message) {
 async function run() {
   for await (const chunk of process.stdin) {
     pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-    while (!process.stdin.destroyed) {
+    while (true) {
       if (contentLength === null) {
         const end = pending.indexOf(headerEnd);
         if (end < 0) break;

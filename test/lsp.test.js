@@ -28,7 +28,7 @@ function decode(buffer) {
   return messages;
 }
 
-async function runServer(t, chunks) {
+async function runServer(t, chunks, { endInput = false } = {}) {
   const child = spawn(process.execPath, [path.join(__dirname, '../cli.js'), 'lsp']);
   t.after(() => child.kill());
   const output = [];
@@ -42,7 +42,8 @@ async function runServer(t, chunks) {
       else resolve();
     }));
   }
-  // Keep the input pipe open so exit must terminate the server on its own.
+  // By default, keep the input pipe open so exit must terminate the server on its own.
+  if (endInput) child.stdin.end();
   const [code, signal] = await closed;
   assert.equal(signal, null);
   assert.equal(Buffer.concat(errors).toString(), '');
@@ -103,7 +104,7 @@ test('stdio LSP exits with status 1 before shutdown', { timeout: 5000 }, async t
   assert.deepEqual(messages, []);
 });
 
-async function checkDartDiagnostics(t, uri) {
+async function checkDartDiagnostics(t, uri, options) {
   const text = 'void run(bool flag) {\n  if (flag) { print(flag); }\n}';
   const { code, messages } = await runServer(t, [Buffer.concat([
     frame('initialize', {
@@ -118,7 +119,7 @@ async function checkDartDiagnostics(t, uri) {
     }),
     frame('textDocument/didClose', { textDocument: { uri } }),
     frame('shutdown', undefined, 1), frame('exit'),
-  ])]);
+  ])], options);
   assert.equal(code, 0);
   assert.equal(messages.length, 6);
   assert.equal(messages[1].method, 'textDocument/publishDiagnostics');
@@ -133,7 +134,7 @@ async function checkDartDiagnostics(t, uri) {
 }
 
 test('stdio LSP publishes Dart file diagnostics in document version order', { timeout: 10000 },
-  t => checkDartDiagnostics(t, 'file:///test.dart'));
+  t => checkDartDiagnostics(t, 'file:///test.dart', { endInput: true }));
 
 test('stdio LSP retains the Dart language ID for changes to untitled buffers', { timeout: 10000 },
   t => checkDartDiagnostics(t, 'untitled:Untitled-1'));
