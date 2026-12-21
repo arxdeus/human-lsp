@@ -2,14 +2,7 @@
 
 const { createHash } = require('node:crypto')
 const { parse } = require('@babel/parser')
-
-const DEFAULT_LIMITS = {
-  nesting: 3,
-  'callback-nesting': 2,
-  complexity: 10,
-  'dense-condition': 3,
-  'nested-ternary': 1,
-}
+const { resolveLimits } = require('./rules')
 
 const FUNCTIONS = new Set([
   'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression',
@@ -98,11 +91,7 @@ function analyze(source, options = {}) {
   const program = parseSource(source, options.filename ?? '', options.throwOnParseError)
   if (!program) return []
 
-  const limits = { ...DEFAULT_LIMITS }
-  for (const rule of Object.keys(limits)) {
-    const value = options.rules?.[rule]
-    if (value === false || (Number.isFinite(value) && value >= 0)) limits[rule] = value
-  }
+  const limits = resolveLimits(options.rules)
 
   const diagnostics = []
   function report(rule, measure, node, path, message, suggestion) {
@@ -124,9 +113,9 @@ function analyze(source, options = {}) {
 
   // Paths use AST edges rather than offsets or source text. Count siblings with
   // the same structural anchor so unrelated names and trivia do not shift them.
-  const stack = [{ node: program, path: 'Program', nesting: 0, callbacks: 0, ternaries: 0 }]
+  const stack = [{ node: program, path: 'Program', nesting: 0, callbacks: 0, ternaries: 0, callDepth: 0 }]
   while (stack.length) {
-    let { node, path, parent, edge, nesting, callbacks, ternaries, frame, callbackArg, logicalParent } = stack.pop()
+    let { node, path, parent, edge, nesting, callbacks, ternaries, callDepth, frame, callbackArg, logicalParent } = stack.pop()
     if (node === null) {
       report('complexity', frame.score, frame.node, path, 'Function has high cyclomatic complexity',
         'Extract independent decisions into smaller, purpose-named functions.')
@@ -138,6 +127,7 @@ function analyze(source, options = {}) {
       callbacks = callbackArg ? callbacks + 1 : 0
       nesting = 0
       ternaries = 0
+      callDepth = 0
       frame = { node, score: 1 }
       stack.push({ node: null, path, frame })
       report('callback-nesting', callbacks, node, path, 'Callbacks are deeply nested',
@@ -160,6 +150,10 @@ function analyze(source, options = {}) {
       ternaries++
       report('nested-ternary', ternaries, node, path, 'Conditional expressions are deeply nested',
         'Replace the nested ternary with an if/else or extract a named helper.')
+    }
+    if (CALLS.has(type)) {
+      report('nested-calls', callDepth + 1, node, path, 'Call arguments form a deeply nested expression',
+        'Extract an intermediate value or a named component to make the expression easier to scan.')
     }
 
     const children = []
@@ -188,6 +182,7 @@ function analyze(source, options = {}) {
         nesting,
         callbacks,
         ternaries,
+        callDepth: callDepth + (CALLS.has(type) && key === 'arguments' ? 1 : 0),
         frame,
         callbackArg: (CALLS.has(type) && key === 'arguments') || (wrapped && callbackArg),
         logicalParent: type === 'LogicalExpression' || (wrapped && logicalParent),
