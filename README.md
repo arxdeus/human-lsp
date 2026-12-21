@@ -69,7 +69,11 @@ node cli.js check examples/dart/callback_nested.dart examples/dart/callback_name
 node cli.js check examples/dart/widgets_nested.dart examples/dart/widgets_extracted.dart
 # Разрозненные и сжатые объявления, затем именованный этап и отдельные строки
 node cli.js check examples/dart/declarations_scattered.dart examples/dart/declarations_grouped.dart
+# Несколько проблем читаемости в одном сценарии оформления заказа
+node cli.js check examples/dart/checkout_nested.dart examples/dart/checkout_readable.dart
 ```
+
+Команда `dart run examples/dart/checkout_compare.dart` сравнивает обе версии checkout на шести одинаковых входных данных. Тест `test/checkout-example.test.js` проверяет совпадение результатов и разницу в диагностике.
 
 ## LSP и разработка
 
