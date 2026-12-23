@@ -18,6 +18,8 @@ const { analyzeAsyncGroups } = require('./visual-async-groups');
 const { analyzeFlags } = require('./visual-flags');
 const { analyzeNegativeBranches } = require('./visual-negative');
 const { analyzeNullNoise } = require('./visual-null');
+const { analyzeNegatedGroups } = require('./visual-negated');
+const { analyzeSiblings } = require('./visual-siblings');
 
 const callLike = /\b(?!(?:if|for|while|switch|catch|with|return)\b)[A-Za-z_$][\w$]*(?:\s*<[^>]+>)?\s*\(/;
 const callbackEnd = /(?:\(|,)\s*(?:\([^()]*\)|[\w$]+)\s*(?:async\s*)?(?:=>\s*)?\{\s*$/;
@@ -152,6 +154,8 @@ function analyze(source, options = {}) {
   analyzeNames(lines, report);
   if (active('flag-driven-flow') && source.includes('if')) analyzeFlags(lines, report);
   if (active('negative-first-branch') && source.includes('else')) analyzeNegativeBranches(lines, report);
+  if (active('negated-group') && /!\s*\(|\bnot\s*\(/.test(source)) analyzeNegatedGroups(lines, report);
+  if (active('broken-pattern')) analyzeSiblings(lines, report);
   if (source.includes('await') && ['nested-await', 'mixed-async-style', 'async-argument-soup'].some(active)) {
     analyzeAwait(lines, report);
   }

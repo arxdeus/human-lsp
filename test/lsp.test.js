@@ -128,6 +128,22 @@ test('Dart LSP publishes four decision warnings and clears them after refactorin
   assert.deepEqual(messages[2].params.diagnostics, []);
 });
 
+test('Dart LSP publishes hidden detail warnings and clears them', { timeout: 5000 }, async t => {
+  const uri = 'file:///details.dart';
+  const fixture = name => readFileSync(path.join(__dirname, `../examples/dart/details_${name}.dart`), 'utf8');
+  const { code, messages } = await runServer(t, [
+    frame('initialize', { capabilities: {} }, 0),
+    frame('textDocument/didOpen', { textDocument: { uri, version: 1, languageId: 'dart', text: fixture('hidden') } }),
+    frame('textDocument/didChange', { textDocument: { uri, version: 2 }, contentChanges: [{ text: fixture('clear') }] }),
+    frame('shutdown', undefined, 1),
+    frame('exit'),
+  ]);
+  assert.equal(code, 0);
+  assert.deepEqual(messages[1].params.diagnostics.map(d => [d.code, d.range.start.line]),
+    [['broken-pattern', 7], ['negated-group', 12]]);
+  assert.deepEqual(messages[2].params.diagnostics, []);
+});
+
 test('stdio LSP exits with status 1 before shutdown', { timeout: 5000 }, async t => {
   const { code, messages } = await runServer(t, [frame('exit')]);
   assert.equal(code, 1);

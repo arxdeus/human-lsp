@@ -39,6 +39,8 @@ const DEFAULT_LIMITS = Object.freeze({
   'null-safety-noise': 3,
   'flag-driven-flow': 1,
   'negative-first-branch': 3,
+  'negated-group': 0,
+  'broken-pattern': 0,
 });
 
 function resolveLimits(overrides) {
