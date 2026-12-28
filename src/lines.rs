@@ -1,5 +1,6 @@
 //! Physical rows with comments and strings masked, without a syntax tree.
 
+use crate::languages::is_written_in;
 use crate::text::{is_word, utf16_len};
 
 pub struct Line<'a> {
@@ -9,6 +10,8 @@ pub struct Line<'a> {
     /// single `@` at its first column. UTF-16 columns match `text`.
     pub code: String,
     pub comment: bool,
+    /// The code inside each `${...}` or `$name` of the strings on this row.
+    pub interpolations: Vec<Line<'a>>,
 }
 
 impl Line<'_> {
@@ -31,6 +34,7 @@ impl Line<'_> {
 
 struct Syntax {
     dart: bool,
+    kotlin: bool,
     triple_quotes: bool,
     hash_comments: bool,
     dash_comments: bool,
@@ -40,14 +44,11 @@ struct Syntax {
 
 impl Syntax {
     fn new(filename: &str, language: &str) -> Self {
-        let filename = filename.to_lowercase();
         let has = |extensions: &[&str], languages: &[&str]| {
-            extensions
-                .iter()
-                .any(|extension| filename.ends_with(extension))
-                || languages.contains(&language)
+            is_written_in(filename, language, extensions, languages)
         };
         let dart = has(&[".dart"], &["dart"]);
+        let kotlin = has(&[".kt", ".kts"], &["kotlin"]);
         let python = has(&[".py"], &["python"]);
         let php = has(&[".php"], &["php"]);
         let shell = has(&[".rb", ".sh", ".bash", ".zsh"], &["ruby", "shellscript"]);
@@ -57,6 +58,7 @@ impl Syntax {
         let slash_comments = php || (!hash_comments && !dash_comments);
         Self {
             dart,
+            kotlin,
             triple_quotes: dart || python,
             hash_comments,
             dash_comments,
@@ -89,6 +91,43 @@ fn split_rows(source: &str) -> Vec<&str> {
     rows
 }
 
+/// The byte length of the `${...}` that starts `text`, if it ends on this row.
+fn interpolation_len(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut at = 1;
+    while let Some(ch) = text[at..].chars().next() {
+        at += match ch {
+            '\'' | '"' | '`' => quoted_len(&text[at..], ch)?,
+            _ => ch.len_utf8(),
+        };
+        match ch {
+            '{' => depth += 1,
+            '}' if depth == 1 => return Some(at),
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn quoted_len(text: &str, quote: char) -> Option<usize> {
+    let mut at = 1;
+    while let Some(ch) = text[at..].chars().next() {
+        if text[at..].starts_with("${") {
+            at += interpolation_len(&text[at..])?;
+            continue;
+        }
+        at += ch.len_utf8();
+        if ch == quote {
+            return Some(at);
+        }
+        if ch == '\\' {
+            at += text[at..].chars().next()?.len_utf8();
+        }
+    }
+    None
+}
+
 /// State carried from one row to the next.
 #[derive(Default)]
 struct Scanner {
@@ -98,9 +137,27 @@ struct Scanner {
 }
 
 impl Scanner {
+    /// The byte length of an interpolation at the start of `rest` and its code.
+    fn interpolation<'a>(&self, rest: &'a str, syntax: &Syntax) -> Option<(usize, &'a str)> {
+        let names = syntax.dart || syntax.kotlin;
+        if self.raw || !rest.starts_with('$') || !(names || self.delimiter == "`") {
+            return None;
+        }
+        if rest.starts_with("${") {
+            let length = interpolation_len(rest)?;
+            return Some((length, &rest[2..length - 1]));
+        }
+        let name = &rest[1..];
+        let is_name = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+        let length = name.find(|ch| !is_name(ch)).unwrap_or(name.len());
+        let starts = name.starts_with(|ch: char| is_name(ch) && !ch.is_ascii_digit());
+        (names && starts).then(|| (length + 1, &name[..length]))
+    }
+
     fn scan<'a>(&mut self, text: &'a str, syntax: &Syntax) -> Line<'a> {
         let mut code = String::with_capacity(text.len());
         let mut comment = self.block_depth > 0;
+        let mut interpolations = Vec::new();
         let mut continued = false;
         let mut previous = None;
         let mut at = 0;
@@ -128,6 +185,10 @@ impl Scanner {
                     at += self.delimiter.len();
                     self.delimiter.clear();
                     self.raw = false;
+                } else if let Some((length, inside)) = self.interpolation(rest, syntax) {
+                    interpolations.push(Scanner::default().scan(inside, syntax));
+                    rest[..length].chars().for_each(|ch| mask(&mut code, ch));
+                    at += length;
                 } else {
                     mask(&mut code, ch);
                     at += ch.len_utf8();
@@ -190,6 +251,7 @@ impl Scanner {
             text,
             code,
             comment,
+            interpolations,
         }
     }
 }
@@ -246,6 +308,28 @@ mod tests {
         assert_eq!(codes("'''\nif (a) {\n''' + b", "a.dart")[1].trim(), "");
         assert_eq!(codes("\"\"\"\n' {\n\"\"\"; c", "a.dart")[2].trim(), "; c");
         assert_eq!(codes("bar'x'", "a.dart")[0], "bar@  ");
+    }
+
+    #[test]
+    fn interpolations_are_masked_with_their_nested_quotes() {
+        let rows = codes("log('a ${b ? 'c' : '}'} d', e); f", "a.dart");
+        assert_eq!(
+            rows[0].trim_end(),
+            format!("log(@{}, e); f", " ".repeat(21))
+        );
+        let inside = |source, filename: &str| -> Vec<String> {
+            let line = scan_lines(source, filename, "").remove(0);
+            let texts = line.interpolations.iter().map(|inner| inner.text);
+            texts.map(String::from).collect()
+        };
+        assert_eq!(
+            inside("'$a_1.b ${c({1})} \\$d $2'", "a.dart"),
+            ["a_1", "c({1})"]
+        );
+        assert_eq!(inside("`$a ${b}` + '${c}'", "a.js"), ["b"]);
+        assert_eq!(inside("\"$a ${b}\"", "a.kt"), ["a", "b"]);
+        // An interpolation that continues on the next row stays plain text.
+        assert!(inside("`${a.map(b => {`", "a.js").is_empty());
     }
 
     #[test]

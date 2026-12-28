@@ -14,3 +14,15 @@ pub fn supports_file(filename: &Path) -> bool {
 pub fn supports_language(language: &str) -> bool {
     !matches!(language, "" | "plaintext" | "markdown" | "log")
 }
+
+/// Whether a file or an editor buffer is written in one of the given languages.
+pub fn is_written_in(
+    filename: &str,
+    language: &str,
+    extensions: &[&str],
+    languages: &[&str],
+) -> bool {
+    let filename = filename.to_lowercase();
+    let known = |extension: &&str| filename.ends_with(extension);
+    extensions.iter().any(known) || languages.contains(&language)
+}

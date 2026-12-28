@@ -219,6 +219,18 @@ impl Names {
             return;
         }
         let expression = declared.map_or(code, |(_, end)| &code[end..]);
+        self.read(expression, row, reporter);
+    }
+
+    /// Code inside strings uses names too.
+    fn read_strings(&mut self, strings: &[Line], row: usize, reporter: &mut Reporter) {
+        for inside in strings {
+            self.read(&inside.code, row, reporter);
+            self.read_strings(&inside.interpolations, row, reporter);
+        }
+    }
+
+    fn read(&mut self, expression: &str, row: usize, reporter: &mut Reporter) {
         for token in tokens(expression, is_word, |_| 0) {
             let name = token.text;
             let Some(binding) = self.active.get_mut(name).filter(|binding| !binding.used) else {
@@ -255,7 +267,8 @@ pub fn check(lines: &[Line], reporter: &mut Reporter) {
         scopes: Vec::new(),
     };
     names.enter(false);
-    for (row, Line { code, .. }) in lines.iter().enumerate() {
+    for (row, line) in lines.iter().enumerate() {
+        let code = line.code.as_str();
         check_negations(code, row, reporter);
         let mut start = 0;
         for (index, delimiter) in code.match_indices(['{', '}', ';']) {
@@ -271,6 +284,7 @@ pub fn check(lines: &[Line], reporter: &mut Reporter) {
             start = index + 1;
         }
         names.statement(&code[start..], row, reporter);
+        names.read_strings(&line.interpolations, row, reporter);
     }
     while !names.scopes.is_empty() {
         names.leave(reporter);

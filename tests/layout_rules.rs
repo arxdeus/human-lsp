@@ -379,6 +379,23 @@ fn transport_steps_count_between_application_operations() {
 }
 
 #[test]
+fn names_inside_strings_count_as_uses() {
+    let source = |text: &str| {
+        let work = "  work();\n".repeat(6);
+        format!("void run() {{\n  final name = load();\n{work}  log({text});\n}}")
+    };
+    for text in ["'$name'", "'${name.trim()}'", "'${a ? '' : ', ${name.b}'}'"] {
+        let found = only(&["distant-use"], &source(text));
+        assert_eq!(found, [("distant-use", 7, 2, 9)], "{text}");
+    }
+    for text in ["r'$name'", "'name'", "'$names'", "'\\$name'"] {
+        assert!(only(&["distant-use"], &source(text)).is_empty(), "{text}");
+    }
+    let near = "void run() {\n  final a = load();\n  log('$a');\n\n\n  b();\n  b();\n  b();\n  b();\n  log(a);\n}";
+    assert!(only(&["distant-use"], near).is_empty());
+}
+
+#[test]
 fn distant_use_counts_rows_but_not_members_keys_or_masked_text() {
     let distant = |source: &str| only(&["distant-use"], source);
     let source = "void run() {
