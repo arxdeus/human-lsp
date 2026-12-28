@@ -59,8 +59,8 @@ impl<'a> Words<'a> {
             return Some(start);
         }
         let mut depth = 1;
-        for index in start + 1..self.words.len() {
-            match self.words[index] {
+        for (index, word) in self.words.iter().enumerate().skip(start + 1) {
+            match *word {
                 ";" => return None,
                 "<" => depth += 1,
                 ">" => {
