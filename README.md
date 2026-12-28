@@ -1,79 +1,90 @@
 # human-lsp
 
-CLI и LSP по stdio для проверки визуальной читаемости исходного кода, включая Dart и Flutter, JavaScript, TypeScript, Python, Rust и другие языки (список расширений в `languages.js`). Общий анализатор читает текст как он написан: учитывает физические строки, реальные отступы и переносы. Он не строит AST, не требует синтаксического парсера или Dart SDK и не изменяет файлы.
+A CLI and stdio language server that check how easy source code is for a person to read. It supports Dart and Flutter, JavaScript, TypeScript, Python, Rust and other languages (see `src/languages.rs` for the file extensions).
 
-Правила используют эвристики: они могут пропустить конструкции или принять продолжение выражения за вложенность. Отсутствие замечаний не подтверждает корректность синтаксиса, типов или поведения. Для Dart и Flutter запускайте `dart analyze` и тесты проекта (`dart test` или `flutter test`) отдельно.
+The analyzer reads text as it is written: physical rows, real indentation and line breaks. It does not build a syntax tree, does not need a parser or the Dart SDK, and never changes files.
 
-## Запуск
+The rules are heuristics. They can miss a construct or mistake a continued expression for nesting. A clean report does not prove that syntax, types or behavior are correct. For Dart and Flutter, run `dart analyze` and the project tests (`dart test` or `flutter test`) separately.
+
+## Install
+
+Build from source with Rust 1.88 or newer:
 
 ```sh
-npm ci
-node cli.js check src
-node cli.js check --format json lib
+cargo install --locked --git https://github.com/arxdeus/human-lsp
 ```
 
-Требуется Node.js 20 или новее. Для глобальной команды из локального проекта выполните `npm install -g .`. `check` принимает файлы и каталоги; без путей сканирует текущий каталог. JSON-отчёт содержит список файлов, настройки, диагностики и отдельный список ошибок `errors`. В диагностике есть путь, правило, измерение и порог, пояснение, предложение, диапазон и `fingerprint`. Строки и колонки UTF-16 нумеруются с 1, конец диапазона не включается.
+Prebuilt macOS binaries are attached to the [releases](https://github.com/arxdeus/human-lsp/releases).
 
-| Код | `check` | `gate` |
+## Usage
+
+```sh
+human-lsp check lib
+human-lsp check --format json lib
+```
+
+`check` accepts files and directories. Without paths it scans the current directory. The JSON report contains the list of files, the configuration, the diagnostics and a separate list of `errors`. Each diagnostic has a path, rule, measurement, limit, message, suggestion, range and `fingerprint`. Rows and UTF-16 columns start at 1, and the end column is exclusive.
+
+| Code | `check` | `gate` |
 | --- | --- | --- |
-| `0` | Нет замечаний | Улучшение без регрессий или оба отчёта чистые |
-| `1` | Есть замечания | Регрессия или нет прогресса при оставшихся замечаниях |
-| `2` | Ошибка запуска или неполная проверка | Ошибка запуска или непригодное сравнение |
+| `0` | No findings | Improved without regressions, or both reports are clean |
+| `1` | Findings | A regression, or no progress while findings remain |
+| `2` | Failed to start or incomplete check | Failed to start or reports cannot be compared |
 
-## Правила и настройки
+## Rules and settings
 
-Пороги заданы в `rules.js`, общие визуальные проверки реализованы в `visual.js`. Правило срабатывает при превышении порога.
+Limits are defined in `src/rules.rs` and the checks live in `src/checks`. A rule reports when its measurement exceeds the limit.
 
-| Правило | Порог | Что измеряет |
+| Rule | Limit | What it measures |
 | --- | ---: | --- |
-| `nesting` | 3 | Глубину видимых уровней отступа |
-| `visual-indent` | 16 | Расстояние от левого края до начала кода; табуляция разворачивается по позициям с шагом 4 |
-| `line-width` | 100 | Ширину строки кода без конечных пробелов, включая комментарий в её конце |
-| `visual-gap` | 2 | Число пустых строк подряд между непустыми строками |
-| `callback-nesting` | 2 | Глубину визуально вложенных inline-колбэков |
-| `dense-condition` | 3 | Число `&&`, `\|\|` и `??` на одной строке |
-| `nested-ternary` | 1 | Число признаков тернарного выражения на одной строке |
-| `nested-calls` | 4 | Глубину визуально вложенных вызовов, например в дереве Flutter-виджетов |
-| `statement-load` | 12 | Плотная группа строк кода на одном уровне отступа; пустая строка может отделить одну группу от другой |
-| `scattered-declarations` | 3 | Число раздельных групп объявлений в области отступа |
-| `mixed-declarations` | 1 | Число распознанных объявлений на одной физической строке |
-| `guard-wall` | 2 | Подряд идущие многострочные `if` с немедленным выходом |
-| `guard-run` | 4 | Подряд идущие однострочные `if` с немедленным выходом |
-| `busy-switch` | 2 | Ветки одного `switch` со сложным шаблоном, `when` или переносом до разделителя ветки |
-| `repeated-wrapper` | 2 | Повторяющиеся поблизости возвраты вида `return Result(Status.failed);` |
-| `positional-flags` | 1 | Литералы `true` и `false` в позиционных аргументах одного вызова |
-| `mixed-contexts` | 2 | Переключения между объектами в соседних строках, если уже встречавшийся объект появляется снова: `user → cart → user → cart` |
-| `missing-group-gap` | 1 | Соседние группы объявлений по разным объектам, по две или более строки каждая, без визуального разделителя |
-| `sparse-declarations` | 2 | Связанные объявления, каждое из которых отделено одной пустой строкой |
-| `horizontal-nesting` | 3 | Глубина вызовов внутри вызовов на одной строке, например `save(normalize(parse(decode(raw))))` |
-| `long-chain` | 6 | Звенья одной цепочки вызовов методов, включая продолжения на следующих строках |
-| `fragmented-helpers` | 2 | Цепочка соседних коротких функций, где следующая вызывает предыдущую |
-| `mixed-abstraction` | 1 | Строки с деталями HTTP/JSON между высокоуровневыми вызовами. Эвристика по знакомым именам, а не определение архитектуры |
-| `distant-use` | 5 | Расстояние от конца объявления до первого видимого использования в строках. Группа соседних объявлений сама по себе не считается отвлечением |
-| `double-negative` | 0 | Отрицания отрицательных имён, например `!account.isDisabled` |
-| `lookalike-names` | 1 | Локальные имена с совпадающим начертанием `I/l/1` или `O/0` в одной области |
-| `echo-comment` | 0 | Комментарий, буквально повторяющий слова из имени вызова на следующей строке, например `// Save user` перед `saveUser(user)` |
-| `magic-literal` | 2 | Строки с одним и тем же числом больше единицы или коротким строковым ключом в сравнениях или вычислениях в пределах 20 строк |
-| `redundant-type` | 2 | Соседние строки вида `final User user = User();`, где тип повторяется в конструкторе |
-| `nested-await` | 1 | Глубину вложенных ожиданий, например `await save(await load())` |
-| `mixed-async-style` | 0 | Сочетание `await` и `.then(...)` в одном шаге |
-| `async-chain` | 2 | Число подряд идущих `.then`, `.catchError`, `.whenComplete`, `.catch` и `.finally` в одной цепочке |
-| `async-for-each` | 0 | Явно асинхронный колбэк внутри `.forEach(...)`, кроме `Future.forEach` |
-| `await-in-batch` | 0 | Элементы списка, начинающиеся с `await` внутри `Future.wait([...])` или `Promise.all([...])` |
-| `async-argument-soup` | 1 | Число аргументов одного вызова с непосредственным `await`. Два ожидания внутри одного аргумента считаются один раз. Тела колбэков не учитываются |
-| `null-safety-noise` | 3 | Операторы `?.`, `?[`, `??` и постфиксный `!` в одном выражении, в том числе с переносами. Для плоских цепочек из двух и более `??` с максимум одним `?.` на вариант считаются только `??`, если нет `?[` и постфиксного `!` |
-| `flag-driven-flow` | 1 | Число отдельных `if`, которые меняют локальный флаг с `true` на `false` или наоборот перед `if (flag)` или `if (!flag)` |
-| `negative-first-branch` | 3 | Строки кода в `else` после короткого блока `if (!ready)` с одной или двумя строками кода. Не отмечает одиночные ранние выходы и `else if` |
-| `negated-group` | 0 | Отрицание группы, внутри которой есть ещё одно отрицание или смешаны `&&` и `\|\|`, например `!(isGuest \|\| !hasAccess)`. Простые `!(a && b)`, `!(a \|\| b)` и сравнение `!= null` внутри группы не считаются |
-| `broken-pattern` | 0 | Запись, которая берёт поле соседа, хотя остальные используют своё: `left: r.left, right: r.right, bottom: r.left`. Нужны минимум три похожие записи и явное большинство. Комментарий рядом с исключением снимает замечание |
+| `nesting` | 3 | Depth of visible indentation levels |
+| `visual-indent` | 16 | Distance from the left margin to the code. Tabs expand to stops every 4 columns |
+| `line-width` | 100 | Width of a code row without trailing spaces, including a trailing comment |
+| `visual-gap` | 2 | Consecutive blank rows between rows with content |
+| `callback-nesting` | 2 | Depth of visually nested inline callbacks |
+| `dense-condition` | 3 | Number of `&&`, `\|\|` and `??` on one row |
+| `nested-ternary` | 1 | Number of ternary markers on one row |
+| `nested-calls` | 4 | Depth of visually nested calls, for example in a Flutter widget tree |
+| `statement-load` | 12 | A dense group of rows at one indentation level. A blank row can separate groups |
+| `scattered-declarations` | 3 | Separate groups of declarations in one indentation region |
+| `mixed-declarations` | 1 | Recognized declarations on one physical row |
+| `guard-wall` | 2 | Consecutive multiline `if` statements that exit immediately |
+| `guard-run` | 4 | Consecutive one-line `if` statements that exit immediately |
+| `busy-switch` | 2 | Arms of one `switch` with a complex pattern, `when` or a line break before the arm separator |
+| `repeated-wrapper` | 2 | Nearby repeated returns like `return Result(Status.failed);` |
+| `positional-flags` | 1 | `true` and `false` literals in the positional arguments of one call |
+| `mixed-contexts` | 2 | Switches between objects on adjacent rows when an earlier object returns: `user → cart → user → cart` |
+| `missing-group-gap` | 1 | Adjacent declaration groups for different objects, two or more rows each, without a visual separator |
+| `sparse-declarations` | 2 | Related declarations that are each separated by one blank row |
+| `horizontal-nesting` | 3 | Depth of calls inside calls on one row, for example `save(normalize(parse(decode(raw))))` |
+| `long-chain` | 6 | Links in one method call chain, including continuations on the next rows |
+| `fragmented-helpers` | 2 | A chain of adjacent short functions where each one calls the previous one |
+| `mixed-abstraction` | 1 | Rows with HTTP or JSON details between high-level calls. This is a heuristic based on familiar names, not an architecture check |
+| `distant-use` | 5 | Rows from the end of a declaration to its first visible use. A group of adjacent declarations does not count as a distraction |
+| `double-negative` | 0 | Negations of negative names, for example `!account.isDisabled` |
+| `lookalike-names` | 1 | Local names in one scope that differ only in `I/l/1` or `O/0` |
+| `echo-comment` | 0 | A comment that repeats the name of the call on the next row, for example `// Save user` before `saveUser(user)` |
+| `magic-literal` | 2 | Rows within a 20-row range that use the same number above one, or the same short string key, in comparisons or calculations |
+| `redundant-type` | 2 | Adjacent rows like `final User user = User();` where the constructor repeats the type |
+| `nested-await` | 1 | Depth of nested awaits, for example `await save(await load())` |
+| `mixed-async-style` | 0 | `await` and `.then(...)` combined in one step |
+| `async-chain` | 2 | Consecutive `.then`, `.catchError`, `.whenComplete`, `.catch` and `.finally` calls in one chain |
+| `async-for-each` | 0 | An explicitly async callback inside `.forEach(...)`, except `Future.forEach` |
+| `await-in-batch` | 0 | List entries that start with `await` inside `Future.wait([...])` or `Promise.all([...])` |
+| `async-argument-soup` | 1 | Arguments of one call that directly contain `await`. Two awaits inside one argument count once. Callback bodies are not counted |
+| `null-safety-noise` | 3 | `?.`, `?[`, `??` and postfix `!` operators in one expression, including continuation rows. A flat chain with two or more `??` counts only the `??` operators if each alternative has at most one `?.` and there is no `?[` or postfix `!` |
+| `flag-driven-flow` | 1 | Separate `if` statements that flip a local flag before `if (flag)` or `if (!flag)` |
+| `negative-first-branch` | 3 | Code rows in `else` after an `if (!ready)` block with one or two code rows. Early exits without `else` and `else if` are not reported |
+| `negated-group` | 0 | A negated group that contains another negation or mixes `&&` and `\|\|`, for example `!(isGuest \|\| !hasAccess)`. Plain `!(a && b)`, `!(a \|\| b)` and `!= null` comparisons inside the group do not count |
+| `broken-pattern` | 0 | An entry that uses its neighbor's field while the others use their own: `left: r.left, right: r.right, bottom: r.left`. It needs at least three similar entries and a clear majority. A comment next to the exception removes the finding |
 
-Чередование независимых `if` и действий не считается проблемой. При группировке переменных проверяйте зависимости и порядок побочных эффектов. Вывод типа допустим только там, где он не меняет тип и не противоречит настройкам линтера. Диагностики предлагают направление правки, но не удаляют комментарии и не меняют код самостоятельно.
+Alternating independent `if` statements and actions are not a problem. Before grouping variables, check their dependencies and the order of side effects. Infer a type only where that keeps the type unchanged and agrees with the linter settings. Diagnostics suggest a direction. They never remove comments or edit code.
 
-Например, в `send(order, true, false)` с места вызова не видно, какой флаг что означает. Если API поддерживает именованные параметры, `send(order, notify: true, dryRun: false)` передаёт намерение явно. Если нет, можно дать имена значениям локально. Анализатор не меняет сигнатуры и не определяет типы. В частности, `repeated-wrapper` распознаёт повторяющийся вид записи, а не доказывает лишнее создание объектов.
+For example, `send(order, true, false)` does not show at the call site which flag means what. If the API supports named parameters, `send(order, notify: true, dryRun: false)` states the intent. Otherwise, name the values locally. The analyzer does not change signatures or resolve types. In particular, `repeated-wrapper` recognizes a repeated way of writing and does not prove that objects are created needlessly.
 
-Не меняйте серию проверок на сложный `switch` ради одного предупреждения. Например, в checkout можно отделить проверку заказа от расчёта стоимости. `gate` отклоняет замену глубокой вложенности на новую проблему, даже если суммарное число замечаний уменьшилось.
+Do not replace a series of checks with a complex `switch` to silence one warning. In a checkout, for example, order validation can be separated from pricing. `gate` rejects trading deep nesting for a new problem even when the total number of findings goes down.
 
-Настройки читаются из `.human-lsp.json` в каталоге запуска CLI или в корне LSP. Пороги задаются неотрицательными целыми числами, `false` отключает правило. `ignore` принимает пути к файлам или каталогам относительно корня, а не glob-шаблоны. `.git`, `node_modules`, `.dart_tool`, `dist`, `build` и `coverage` исключены по умолчанию.
+Settings are read from `.human-lsp.json` in the directory where the CLI starts or in the LSP workspace root. Limits are nonnegative integers and `false` disables a rule. `ignore` accepts file or directory paths relative to the root, not glob patterns. `.git`, `node_modules`, `.dart_tool`, `dist`, `build` and `coverage` are always excluded.
 
 ```json
 {
@@ -82,56 +93,56 @@ node cli.js check --format json lib
 }
 ```
 
-## Рабочий цикл и gate
+## Workflow and gate
 
-1. Запустите обычные для проекта автофиксы и форматтер. Только после этого снимите baseline: `human-lsp check --format json lib > .human-lsp-baseline.json`. Код `1` допустим для baseline, код `2` означает неполную проверку.
-2. Сделайте небольшой рефакторинг с сохранением поведения. Повторите **тот же** пайплайн автофиксов и форматирования, затем выполните анализ и тесты проекта. Для Dart и Flutter это может включать `dart format lib`, `dart analyze` и `dart test` или `flutter test`.
-3. Запустите `human-lsp gate --baseline .human-lsp-baseline.json lib`. Gate сравнивает отчёты для одной версии инструмента, одного набора файлов и одной конфигурации. Он читает итоговый текст с диска и сопоставляет диагностики по пути, правилу и отпечатку, а не по номерам строк. Новое или усилившееся замечание считается регрессией. Gate сам не запускает форматтер, фиксы и тесты.
-4. Если замечания остались без улучшения (`unchanged`) или появились регрессии (`regressed`), остановитесь: не принимайте этот патч как улучшение читаемости. Не боритесь с форматтером ради отчёта. Выберите другой рефакторинг или оставьте код как есть. Обновляйте baseline только после принятого улучшения.
+1. Run the project's usual autofixes and formatter. Only then save a baseline: `human-lsp check --format json lib > .human-lsp-baseline.json`. Exit code `1` is fine for a baseline. Code `2` means the check is incomplete.
+2. Make a small refactoring that preserves behavior. Repeat the **same** autofix and formatting pipeline, then run the project's analysis and tests. For Dart and Flutter this can include `dart format lib`, `dart analyze` and `dart test` or `flutter test`.
+3. Run `human-lsp gate --baseline .human-lsp-baseline.json lib`. The gate compares reports made with one tool version, one set of files and one configuration. It reads the final text from disk and matches diagnostics by path, rule and fingerprint, not by line number. A new or stronger finding is a regression. The gate does not run the formatter, fixes or tests itself.
+4. If the findings did not improve (`unchanged`) or got worse (`regressed`), stop and do not accept the patch as a readability improvement. Do not fight the formatter for the sake of a report. Choose another refactoring or leave the code as it is. Update the baseline only after an accepted improvement.
 
-Даже семантически эквивалентные варианты могут давать разные отчёты: другая разбивка на строки или иной отступ действительно меняют то, что видит читатель. Поэтому сравнивайте результат одного и того же проектного пайплайна, а не промежуточный текст с отформатированным baseline.
+Even semantically equivalent versions can produce different reports, because other line breaks or indentation really change what the reader sees. Compare the results of the same project pipeline, not intermediate text with a formatted baseline.
 
-## Парные примеры Dart
+## Paired Dart examples
 
-Выполните из корня репозитория. В каждой команде первый файл показывает исходный вариант с замечаниями, второй показывает более плоскую версию. При настройках по умолчанию каждая команда возвращает `1` из-за замечаний в первом файле. Для проверки примеров не нужно устанавливать Dart или Flutter.
+Run these from the repository root. In each command the first file shows the original version with findings and the second shows a more readable one. With default settings every command exits with `1` because of the first file. Checking the examples does not require Dart or Flutter.
 
 ```sh
-# Вложенные проверки и ранние выходы
-node cli.js check examples/dart/control_nested.dart examples/dart/control_guards.dart
-# Вложенные колбэки и именованные обработчики
-node cli.js check examples/dart/callback_nested.dart examples/dart/callback_named.dart
-# Глубокое дерево Flutter-виджетов и выделенные поддеревья
-node cli.js check examples/dart/widgets_nested.dart examples/dart/widgets_extracted.dart
-# Разрозненные и сжатые объявления, затем именованный этап и отдельные строки
-node cli.js check examples/dart/declarations_scattered.dart examples/dart/declarations_grouped.dart
-# Несколько проблем читаемости в одном сценарии оформления заказа
-node cli.js check examples/dart/checkout_nested.dart examples/dart/checkout_readable.dart
-# Получение чека: вложенные ожидания и отдельные шаги
-node cli.js check examples/dart/async_compact.dart examples/dart/async_steps.dart
-# Выбор имени, открытие сессии, проверка формы и показ аккаунта
-node cli.js check examples/dart/decisions_dense.dart examples/dart/decisions_clear.dart
-# Незаметная ошибка копирования и отрицание группы условий
-node cli.js check examples/dart/details_hidden.dart examples/dart/details_clear.dart
+# Nested checks and early exits
+human-lsp check examples/dart/control_nested.dart examples/dart/control_guards.dart
+# Nested callbacks and named handlers
+human-lsp check examples/dart/callback_nested.dart examples/dart/callback_named.dart
+# A deep Flutter widget tree and extracted subtrees
+human-lsp check examples/dart/widgets_nested.dart examples/dart/widgets_extracted.dart
+# Scattered and compressed declarations, then a named stage and separate rows
+human-lsp check examples/dart/declarations_scattered.dart examples/dart/declarations_grouped.dart
+# Several readability problems in one checkout
+human-lsp check examples/dart/checkout_nested.dart examples/dart/checkout_readable.dart
+# Loading a receipt: nested awaits and separate steps
+human-lsp check examples/dart/async_compact.dart examples/dart/async_steps.dart
+# Choosing a name, opening a session, validating a form and showing an account
+human-lsp check examples/dart/decisions_dense.dart examples/dart/decisions_clear.dart
+# A subtle copy mistake and a negated condition group
+human-lsp check examples/dart/details_hidden.dart examples/dart/details_clear.dart
 ```
 
-Команда `dart run examples/dart/checkout_compare.dart` сравнивает обе версии checkout на девяти сценариях. В новой версии `checkoutOrder` отделяет проверку заказа от расчёта стоимости. Проверки заказа идут в порядке приоритета, а причины отказа возвращаются напрямую, без объекта с нулевыми суммами. Тест `test/checkout-example.test.js` проверяет совпадение результатов и разницу в диагностике. Ноль замечаний сам по себе не означает, что код читается лучше.
+`dart run examples/dart/checkout_compare.dart` compares both checkout versions in nine scenarios. In the new version `checkoutOrder` separates order validation from pricing. The checks run in priority order and the reasons for rejection are returned directly, without an object full of zero totals. Zero findings alone do not mean that code reads better.
 
-### Как убрать четыре замечания без перестановки действий
+### Removing four findings without reordering actions
 
-В `decisions_dense.dart` каждое из четырёх замечаний относится к отдельной функции. В `decisions_clear.dart`:
+In `decisions_dense.dart` each of the four findings belongs to a separate function. In `decisions_clear.dart`:
 
-- `title` даёт имя глубоко вложенному значению, а запасные варианты оставляет справа от `??`, чтобы они вычислялись только при необходимости.
-- `openSession` сначала ждёт идентификатор, потом токен и только затем вызывает `connect`. Для `await connect(await readId(), await readToken())` выводится одно замечание `async-argument-soup` вместо двух с `nested-await`.
-- `submit` проверяет оба поля до принятия решения. Это важно, если второй шаг нельзя пропустить после неудачи первого.
-- `showAccount` ставит основной сценарий первым, сохраняя обе ветки и не добавляя новых выходов.
+- `title` names the deeply nested value and keeps the fallbacks to the right of `??`, so they are evaluated only when needed.
+- `openSession` waits for the identifier, then for the token, and only then calls `connect`. `await connect(await readId(), await readToken())` produces one `async-argument-soup` finding instead of a second one from `nested-await`.
+- `submit` evaluates both fields before deciding. This matters when the second step must not be skipped after the first one fails.
+- `showAccount` puts the main path first, keeps both branches and adds no new exits.
 
-### Незаметные отличия и отрицание группы
+### Subtle differences and negated groups
 
-В `details_hidden.dart` поле `bottom` вычисляется из `source.top`. Это ошибка копирования, поэтому `details_clear.dart` намеренно меняет результат `scale`. Функция `canOpen` в обоих файлах возвращает одно и то же. `broken-pattern` не доказывает ошибку: если отличие нужно, поясните его коротким комментарием.
+In `details_hidden.dart` the `bottom` field is computed from `source.top`. That is a copy mistake, so `details_clear.dart` intentionally changes the result of `scale`. `canOpen` returns the same value in both files. `broken-pattern` does not prove a mistake. If the difference is intended, explain it in a short comment.
 
-### Асинхронные вызовы
+### Async calls
 
-В первой версии приходится читать выражение из середины: сначала получить номер заказа, потом загрузить чек и только затем убрать пробелы. Во второй версии порядок чтения совпадает с порядком выполнения:
+The first version has to be read from the middle: get the order number, then load the receipt, and only then trim the text. In the second version the reading order matches the execution order:
 
 ```diff
 - return await loadReceipt(await readOrderId()).then((text) => text.trim());
@@ -140,12 +151,35 @@ node cli.js check examples/dart/details_hidden.dart examples/dart/details_clear.
 + return receipt.trim();
 ```
 
-В обоих файлах эти строки остаются внутри `try`, а `finally` ждёт `closeSession()`. Команда `dart run examples/dart/async_compare.dart` сравнивает порядок вызовов и результат при успехе и при ошибке на каждом из трёх этапов.
+In both files these rows stay inside `try`, and `finally` waits for `closeSession()`. `dart run examples/dart/async_compare.dart` compares the call order and the result on success and on a failure at each of the three stages.
 
-Последовательные `await` сами по себе не считаются проблемой. Перед изменением `forEach` проверьте, ждёт ли конкретный API завершения колбэков. Удаление `await` из списка для `Promise.all` или `Future.wait` может изменить момент запуска операций и обработку ошибок. Не распараллеливайте работу только ради снятия предупреждения.
+Sequential `await` statements are not a problem. Before changing a `forEach`, check whether that API waits for its callbacks. Removing `await` from a list passed to `Promise.all` or `Future.wait` can change when operations start and how errors are handled. Do not run work concurrently just to remove a warning.
 
-## LSP и разработка
+## Editors
 
-Настройте редактор на запуск `human-lsp lsp` по stdio или `node /абсолютный/путь/cli.js lsp`. Сервер публикует предупреждения при открытии и изменении поддерживаемых документов. Для Dart подключайте его рядом с Dart Analysis Server, а не вместо него. LSP не форматирует код и не предлагает автоматические правки. Для сравнения итогового кода на диске используйте CLI.
+Configure the editor to start `human-lsp lsp` over stdio. The server publishes warnings when a supported document is opened or changed. For Dart, run it next to the Dart Analysis Server, not instead of it. The server does not format code or offer automatic fixes. Use the CLI to compare the final code on disk.
 
-Чтобы зарегистрировать расширения файлов или идентификаторы LSP, смотрите `languages.js`. Для запуска тестов выполните `npm ci` и `npm test`.
+VS Code and Cursor need a generic LSP client extension. For example, with [Simple LSP Client](https://open-vsx.org/extension/wdomitrz/simple-lsp-client) add this to the user settings:
+
+```json
+{
+  "simpleLspClient.servers": {
+    "human-lsp": {
+      "cmd": ["human-lsp", "lsp"],
+      "filetypes": ["dart", "javascript", "typescript", "python", "rust"],
+      "formatting": false
+    }
+  }
+}
+```
+
+If the editor cannot find the command, use the absolute path to the binary.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets
+```
+
+Tests that format or run Dart code are skipped without the Dart SDK. Set `REQUIRE_DART=1` to fail instead.
