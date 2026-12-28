@@ -74,12 +74,22 @@ pub fn analyze(source: &str, options: Options) -> Vec<Diagnostic> {
     if report.active("broken-pattern") {
         siblings::check(&lines, report);
     }
+    let is = |extensions: &[&str], languages: &[&str]| {
+        is_written_in(filename, language, extensions, languages)
+    };
     if report.active("unclear-precedence") {
-        let python = is_written_in(filename, language, &[".py"], &["python"]);
-        precedence::check(&lines, report, python);
+        let order = if is(&[".py"], &["python"]) {
+            precedence::Order::Python
+        } else if is(&[".swift"], &["swift"]) {
+            precedence::Order::Swift
+        } else {
+            precedence::Order::Usual
+        };
+        precedence::check(&lines, report, order);
     }
-    if report.active("hidden-write") {
-        let declares = is_written_in(filename, language, &[".rb", ".php"], &["ruby", "php"]);
+    // SQL compares with a single equals sign.
+    if report.active("hidden-write") && !is(&[".sql"], &["sql"]) {
+        let declares = is(&[".rb", ".php"], &["ruby", "php"]);
         writes::check(&lines, report, !declares);
     }
     if report.active("logic-in-string") && source.contains("${") {

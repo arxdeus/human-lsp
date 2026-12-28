@@ -449,7 +449,13 @@ fn operators_are_unclear_when_a_later_one_runs_first() {
 }
 
 #[test]
-fn word_operators_are_unclear_only_in_python() {
+fn operator_order_follows_the_language() {
+    let swift = |source: &str| measured("unclear-precedence", source, "a.swift");
+    assert!(swift("let many = count ?? 0 > 5").is_empty());
+    assert!(swift("if flag ?? false && open { run() }").is_empty());
+    assert_eq!(swift("let size = width ?? 0 + margin"), [(1, 1)]);
+    assert_eq!(swift("let ok = isOwner || isAdmin && isActive"), [(1, 1)]);
+
     let source = "read or write and close";
     assert_eq!(measured("unclear-precedence", source, "a.py"), [(1, 1)]);
     assert!(measured("unclear-precedence", source, "a.html").is_empty());
@@ -477,6 +483,8 @@ fn writes_inside_other_statements_are_reported() {
         hidden("if (isReady &&\n    (user = next()) != null) {\n  show(user);\n}"),
         [(1, 2)]
     );
+    let field = "return $this->total = $sum;";
+    assert_eq!(measured("hidden-write", field, "a.php"), [(1, 1)]);
 }
 
 #[test]
@@ -507,6 +515,7 @@ fn plain_writes_loops_and_caches_are_not_hidden() {
         ("if (parent = node.parent)\n  show(parent)\nend", "a.rb"),
         ("if (matches(name = value)) { run() }", "a.kt"),
         ("if (int size = read()) use(size);", "a.cpp"),
+        ("select if (state = 1, 'on', 'off') from t;", "a.sql"),
         // The unclosed parenthesis in the regex must not leak into the body.
         ("if (/\\(/.test(text)) {\n  size = 1;\n}", "a.js"),
     ] {

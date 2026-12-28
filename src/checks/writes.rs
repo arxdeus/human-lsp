@@ -7,7 +7,7 @@ use crate::text::{closing_of, is_closing, is_word, starts_with_any, tokens};
 /// A plain variable, field or element. A cascade such as `paint..color` is not one.
 macro_rules! target {
     () => {
-        r"(?![\w$.]*\.\.)(?:[\w$.!]|\[[^\[\]=]*\])+"
+        r"(?![\w$.]*\.\.)(?:[\w$.!]|->|\[[^\[\]=]*\])+"
     };
 }
 

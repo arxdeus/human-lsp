@@ -91,16 +91,25 @@ fn split_rows(source: &str) -> Vec<&str> {
     rows
 }
 
+/// Deeper nesting is treated as plain text. This bounds the recursion and the
+/// work on rows with many unclosed interpolations.
+const MAX_NESTING: usize = 16;
+
 /// The byte length of the `${...}` that starts `text`, if it ends on this row.
-fn interpolation_len(text: &str) -> Option<usize> {
+/// `level` counts the strings around it.
+fn interpolation_len(text: &str, level: usize) -> Option<usize> {
+    if level == MAX_NESTING {
+        return None;
+    }
     let mut depth = 0;
     let mut at = 1;
     while let Some(ch) = text[at..].chars().next() {
         at += match ch {
-            '\'' | '"' | '`' => quoted_len(&text[at..], ch)?,
+            '\'' | '"' | '`' => quoted_len(&text[at..], ch, level)?,
             _ => ch.len_utf8(),
         };
         match ch {
+            '{' if depth == MAX_NESTING => return None,
             '{' => depth += 1,
             '}' if depth == 1 => return Some(at),
             '}' => depth -= 1,
@@ -110,11 +119,11 @@ fn interpolation_len(text: &str) -> Option<usize> {
     None
 }
 
-fn quoted_len(text: &str, quote: char) -> Option<usize> {
+fn quoted_len(text: &str, quote: char, level: usize) -> Option<usize> {
     let mut at = 1;
     while let Some(ch) = text[at..].chars().next() {
         if text[at..].starts_with("${") {
-            at += interpolation_len(&text[at..])?;
+            at += interpolation_len(&text[at..], level + 1)?;
             continue;
         }
         at += ch.len_utf8();
@@ -144,7 +153,7 @@ impl Scanner {
             return None;
         }
         if rest.starts_with("${") {
-            let length = interpolation_len(rest)?;
+            let length = interpolation_len(rest, 0)?;
             return Some((length, &rest[2..length - 1]));
         }
         let name = &rest[1..];
@@ -330,6 +339,24 @@ mod tests {
         assert_eq!(inside("\"$a ${b}\"", "a.kt"), ["a", "b"]);
         // An interpolation that continues on the next row stays plain text.
         assert!(inside("`${a.map(b => {`", "a.js").is_empty());
+    }
+
+    #[test]
+    fn deep_or_unclosed_interpolations_stay_plain_text() {
+        for part in ["${", "${'", "${\"x "] {
+            let source = format!("f('{}", part.repeat(100_000));
+            assert!(
+                scan_lines(&source, "a.dart", "")[0]
+                    .interpolations
+                    .is_empty()
+            );
+        }
+        let nested = |depth| format!("f({}a{})", "'${".repeat(depth), "}'".repeat(depth));
+        assert_eq!(
+            scan_lines(&nested(3), "a.dart", "")[0].interpolations.len(),
+            1
+        );
+        scan_lines(&nested(100_000), "a.dart", "");
     }
 
     #[test]
