@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 description = "Structural readability diagnostics for humans and coding agents"
 repository = "https://github.com/arxdeus/human-lsp"
+license = "AGPL-3.0-only"
 readme = "README.md"
 publish = false
 

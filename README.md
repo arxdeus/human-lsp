@@ -183,3 +183,7 @@ cargo clippy --all-targets
 ```
 
 Tests that format or run Dart code are skipped without the Dart SDK. Set `REQUIRE_DART=1` to fail instead.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
