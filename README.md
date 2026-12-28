@@ -77,6 +77,9 @@ Limits are defined in `src/rules.rs` and the checks live in `src/checks`. A rule
 | `negative-first-branch` | 3 | Code rows in `else` after an `if (!ready)` block with one or two code rows. Early exits without `else` and `else if` are not reported |
 | `negated-group` | 0 | A negated group that contains another negation or mixes `&&` and `\|\|`, for example `!(isGuest \|\| !hasAccess)`. Plain `!(a && b)`, `!(a \|\| b)` and `!= null` comparisons inside the group do not count |
 | `broken-pattern` | 0 | An entry that uses its neighbor's field while the others use their own: `left: r.left, right: r.right, bottom: r.left`. It needs at least three similar entries and a clear majority. A comment next to the exception removes the finding |
+| `unclear-precedence` | 0 | Operators on one row without parentheses where a later one runs first: `size ?? 0 + margin` or `isOwner \|\| isAdmin && isActive`. `a && b \|\| c` runs in reading order and does not count. A line break next to the operator already shows the groups |
+| `hidden-write` | 0 | A value that changes inside another statement: `final next = _value = value`, `return _total = sum`, or an assignment, `++` or `--` in an `if` condition. `??=`, cascades, loops and plain chains like `a = b = null` do not count |
+| `logic-in-string` | 1 | Decisions inside one `${...}`: ternaries, `??`, `&&`, `\|\|` and closures. A nested string that contains more code adds one. Dart, Kotlin and JavaScript templates that end on the same row are checked |
 
 Alternating independent `if` statements and actions are not a problem. Before grouping variables, check their dependencies and the order of side effects. Infer a type only where that keeps the type unchanged and agrees with the linter settings. Diagnostics suggest a direction. They never remove comments or edit code.
 
@@ -123,6 +126,8 @@ human-lsp check examples/dart/async_compact.dart examples/dart/async_steps.dart
 human-lsp check examples/dart/decisions_dense.dart examples/dart/decisions_clear.dart
 # A subtle copy mistake and a negated condition group
 human-lsp check examples/dart/details_hidden.dart examples/dart/details_clear.dart
+# A lost fee, a write inside return and logic inside a string
+human-lsp check examples/dart/cart_subtle.dart examples/dart/cart_plain.dart
 ```
 
 `dart run examples/dart/checkout_compare.dart` compares both checkout versions in nine scenarios. In the new version `checkoutOrder` separates order validation from pricing. The checks run in priority order and the reasons for rejection are returned directly, without an object full of zero totals. Zero findings alone do not mean that code reads better.
@@ -139,6 +144,19 @@ In `decisions_dense.dart` each of the four findings belongs to a separate functi
 ### Subtle differences and negated groups
 
 In `details_hidden.dart` the `bottom` field is computed from `source.top`. That is a copy mistake, so `details_clear.dart` intentionally changes the result of `scale`. `canOpen` returns the same value in both files. `broken-pattern` does not prove a mistake. If the difference is intended, explain it in a short comment.
+
+### Precedence, hidden writes and logic in strings
+
+In `cart_subtle.dart` the service fee disappears when there is a delivery fee. `deliveryFee ?? 0 + serviceFee` reads like a sum but means `deliveryFee ?? (0 + serviceFee)`. Parentheses alone would fix the total, and `cart_plain.dart` also names the delivery fee:
+
+```diff
+- return _total = subtotal + (deliveryFee ?? 0 + serviceFee);
++ final delivery = deliveryFee ?? 0;
++ _total = subtotal + delivery + serviceFee;
++ return _total;
+```
+
+The write to `_total` gets its own row, because `return _total = ...` is easy to read as a comparison or a plain result. `describe` returns the same text in both files. Editors color a string as one block, so the second version makes both decisions above it.
 
 ### Async calls
 

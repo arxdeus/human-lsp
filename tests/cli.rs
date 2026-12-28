@@ -179,6 +179,11 @@ fn dart_examples_survive_formatting_and_pass_the_gate_once_readable() {
             "details_clear",
             &["broken-pattern", "negated-group"],
         ),
+        (
+            "cart_subtle",
+            "cart_plain",
+            &["hidden-write", "unclear-precedence", "logic-in-string"],
+        ),
     ] {
         let project = Project::new();
         project.write("sample.dart", &dart_format(&example(before)));

@@ -14,15 +14,19 @@ mod names;
 mod negated;
 mod negative;
 mod nulls;
+mod precedence;
 mod repetition;
 mod siblings;
 mod stages;
+mod strings;
 mod switches;
+mod writes;
 
 use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
+use crate::languages::is_written_in;
 use crate::lines::scan_lines;
 use crate::report::{Diagnostic, Reporter};
 use crate::rules::Limits;
@@ -36,11 +40,9 @@ pub struct Options<'a> {
 }
 
 pub fn analyze(source: &str, options: Options) -> Vec<Diagnostic> {
-    let lines = scan_lines(
-        source,
-        options.filename.unwrap_or_default(),
-        options.language.unwrap_or_default(),
-    );
+    let filename = options.filename.unwrap_or_default();
+    let language = options.language.unwrap_or_default();
+    let lines = scan_lines(source, filename, language);
     let limits = Limits::new(options.rules.unwrap_or(&Map::new()));
     let mut reporter = Reporter::new(&lines, limits);
     let report = &mut reporter;
@@ -71,6 +73,17 @@ pub fn analyze(source: &str, options: Options) -> Vec<Diagnostic> {
     }
     if report.active("broken-pattern") {
         siblings::check(&lines, report);
+    }
+    if report.active("unclear-precedence") {
+        let python = is_written_in(filename, language, &[".py"], &["python"]);
+        precedence::check(&lines, report, python);
+    }
+    if report.active("hidden-write") {
+        let declares = is_written_in(filename, language, &[".rb", ".php"], &["ruby", "php"]);
+        writes::check(&lines, report, !declares);
+    }
+    if report.active("logic-in-string") && source.contains("${") {
+        strings::check(&lines, report);
     }
     if source.contains("await") {
         awaits::check(&lines, report);

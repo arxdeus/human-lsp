@@ -405,3 +405,146 @@ fn consistent_explained_and_ambiguous_groups_are_deliberate() {
         assert!(broken(source).is_empty(), "{source}");
     }
 }
+
+fn measured(rule: &str, source: &str, filename: &str) -> Vec<(usize, usize)> {
+    let mut found = check_with(source, filename, &Value::Null);
+    found.retain(|found| found.rule == rule);
+    found
+        .iter()
+        .map(|found| (found.measure, found.line))
+        .collect()
+}
+
+#[test]
+fn operators_are_unclear_when_a_later_one_runs_first() {
+    let unclear = |source: &str| measured("unclear-precedence", source, "a.dart");
+    for source in [
+        "width = size ?? 0 + margin;",
+        "return Size(radius ?? height! / 4);",
+        "print('Hello ' + name ?? 'guest');",
+        "persist = persist ?? action != null;",
+        "Tile(enabled: enabled ?? onChanged != null);",
+        "if (isOwner || isAdmin && isActive) open();",
+        "final both = a && b || c && d;",
+    ] {
+        assert_eq!(unclear(source), [(1, 1)], "{source}");
+    }
+    assert_eq!(unclear("f(a ?? b + c, a || b && c);"), [(2, 1)]);
+    for source in [
+        "width = (size ?? 0) + margin;",
+        "width = size ?? (0 + margin);",
+        "final any = a && b || c;",
+        "final both = a || (b && c);",
+        "return isOwner ||\n    isAdmin && isActive;",
+        "return size ??\n    base + margin;",
+        "final wide = isWide ? size ?? 0 : other ?? 1;",
+        "final Map<String, List<int>> names = given ?? const {};",
+        "final offset = given ?? -1;",
+        "final name = first ?? last ?? 'guest';",
+        "final allowed = switch (mode) { Mode.a || null => enabled && focused };",
+        "log('a ?? b + c'); // a || b && c",
+    ] {
+        assert!(unclear(source).is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn word_operators_are_unclear_only_in_python() {
+    let source = "read or write and close";
+    assert_eq!(measured("unclear-precedence", source, "a.py"), [(1, 1)]);
+    assert!(measured("unclear-precedence", source, "a.html").is_empty());
+    assert!(measured("unclear-precedence", "a and b or c", "a.py").is_empty());
+    let closure = "let ready = items.any(|| first && second);";
+    assert!(measured("unclear-precedence", closure, "a.rs").is_empty());
+}
+
+#[test]
+fn writes_inside_other_statements_are_reported() {
+    let hidden = |source: &str| measured("hidden-write", source, "a.dart");
+    for source in [
+        "final next = _value = value;",
+        "final session = _sessions[id] = open(id);",
+        "Session next = _session = open();",
+        "return _receipt = receipt;",
+        "if (done) return _count += 1;",
+        "if ((user = next()) != null) show(user);",
+        "if (index++ < count) show();",
+    ] {
+        assert_eq!(hidden(source), [(1, 1)], "{source}");
+    }
+    assert_eq!(hidden("if (a[i++] != b[j++]) stop();"), [(2, 1)]);
+    assert_eq!(
+        hidden("if (isReady &&\n    (user = next()) != null) {\n  show(user);\n}"),
+        [(1, 2)]
+    );
+}
+
+#[test]
+fn plain_writes_loops_and_caches_are_not_hidden() {
+    for source in [
+        "first = second = null;",
+        "final list = _listeners ??= [];",
+        "return _instance ??= create();",
+        "final paint = Paint()..color = red;",
+        "final paint = shared..color = red;",
+        "return Box(child)..size = size;",
+        "final onChanged = isOn ? (value) => _value = value : null;",
+        "if (mounted) setState(() => _isDown = true);",
+        "if (ready) count++;",
+        "if (user case final next = value) show(next);",
+        "while (count-- > 0) step();",
+        "for (var i = 0; i < 3; i++) step(i);",
+        "if (items.any((item) => last = item)) show();",
+        "if (a == b && c <= d && e >= f) show();",
+        "log('final a = b = c');",
+    ] {
+        assert!(
+            measured("hidden-write", source, "a.dart").is_empty(),
+            "{source}"
+        );
+    }
+    for (source, filename) in [
+        ("if (parent = node.parent)\n  show(parent)\nend", "a.rb"),
+        ("if (matches(name = value)) { run() }", "a.kt"),
+        ("if (int size = read()) use(size);", "a.cpp"),
+        // The unclosed parenthesis in the regex must not leak into the body.
+        ("if (/\\(/.test(text)) {\n  size = 1;\n}", "a.js"),
+    ] {
+        assert!(
+            measured("hidden-write", source, filename).is_empty(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn strings_hide_logic_when_one_interpolation_decides_twice() {
+    let hidden = |source: &str| measured("logic-in-string", source, "a.dart");
+    assert_eq!(
+        hidden("log('${a == null || b == null ? 'none' : 'both'}');"),
+        [(2, 1)]
+    );
+    assert_eq!(
+        hidden("log('${name == null ? '' : ', ${name.trim()}'}');"),
+        [(2, 1)]
+    );
+    assert_eq!(
+        hidden("log('${items.map((e) => e.name ?? 'none').join(', ')}');"),
+        [(2, 1)]
+    );
+    let template = "log(`Hi ${user ? `${user.name} ${user.isNew ? '(new)' : ''}` : 'guest'}`);";
+    assert_eq!(measured("logic-in-string", template, "a.js"), [(3, 1)]);
+    for source in [
+        "log('$name has ${items.length} items');",
+        "log('${isNew ? 'New' : 'Old'} ${isBig ? 'big' : 'small'} item');",
+        "log('${name == null ? '' : ', $name'}');",
+        "log('${items.map((e) => e.name).join(', ')}');",
+        "log('${translate('from ${a.name} to ${b.name}')}');",
+        "log(r'${a ?? b ?? c}');",
+        "final text = a ?? b ?? c;",
+    ] {
+        assert!(hidden(source).is_empty(), "{source}");
+    }
+    let plain = "log('${a ?? b ?? c}');";
+    assert!(measured("logic-in-string", plain, "a.js").is_empty());
+}

@@ -249,6 +249,11 @@ fn dart_examples_clear_their_warnings_after_refactoring() {
             "details_clear",
             &["broken-pattern", "negated-group"],
         ),
+        (
+            "cart_subtle",
+            "cart_plain",
+            &["hidden-write", "unclear-precedence", "logic-in-string"],
+        ),
     ] {
         let uri = "file:///example.dart";
         let (code, messages) = serve(&[
