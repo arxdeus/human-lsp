@@ -78,8 +78,10 @@ Limits are defined in `src/rules.rs` and the checks live in `src/checks`. A rule
 | `negated-group` | 0 | A negated group that contains another negation or mixes `&&` and `\|\|`, for example `!(isGuest \|\| !hasAccess)`. Plain `!(a && b)`, `!(a \|\| b)` and `!= null` comparisons inside the group do not count |
 | `broken-pattern` | 0 | An entry that uses its neighbor's field while the others use their own: `left: r.left, right: r.right, bottom: r.left`. It needs at least three similar entries and a clear majority. A comment next to the exception removes the finding |
 | `unclear-precedence` | 0 | `??` next to arithmetic, comparisons or logic without parentheses, and `&&` after `\|\|`: `size ?? 0 + margin` or `isOwner \|\| isAdmin && isActive`. `a && b \|\| c` runs in reading order and does not count. A line break next to the operator already shows the groups |
-| `hidden-write` | 0 | A value that changes inside another statement: `final next = _value = value`, `return _total = sum`, or an assignment, `++` or `--` in an `if` condition. `??=`, cascades, loops and plain chains like `a = b = null` do not count |
+| `hidden-write` | 0 | A second value that changes in a declaration, like `final next = _value = value`, or an assignment, `++` or `--` in an `if` condition. `return _cache = value`, `??=`, cascades, loops and plain chains like `a = b = null` do not count |
 | `logic-in-string` | 1 | Decisions inside one `${...}`: ternaries, `??`, `&&`, `\|\|` and closures. A nested string that contains more code adds one. Dart, Kotlin and JavaScript templates that end on the same row are checked |
+| `echo-doc` | 0 | A one-row `///` or `/** */` comment where every word is already in the declaration below, for example `/// Current swipe state.` above `swipeState`. Words like "or", "if" and "null" count as information |
+| `swappable-parameters` | 2 | Neighboring positional parameters of one type, for example `card(String name, String email, String phone)`. Overrides, coordinates, numbered names and known orders like `year, month, day` do not count. Dart, Java, Kotlin, TypeScript, Python and Rust signatures are checked |
 
 Alternating independent `if` statements and actions are not a problem. Before grouping variables, check their dependencies and the order of side effects. Infer a type only where that keeps the type unchanged and agrees with the linter settings. Diagnostics suggest a direction. They never remove comments or edit code.
 
@@ -126,8 +128,10 @@ human-lsp check examples/dart/async_compact.dart examples/dart/async_steps.dart
 human-lsp check examples/dart/decisions_dense.dart examples/dart/decisions_clear.dart
 # A subtle copy mistake and a negated condition group
 human-lsp check examples/dart/details_hidden.dart examples/dart/details_clear.dart
-# A lost fee, a write inside return and logic inside a string
+# A lost fee, a hidden write and logic inside a string
 human-lsp check examples/dart/cart_subtle.dart examples/dart/cart_plain.dart
+# Swapped arguments and a comment that repeats the name
+human-lsp check examples/dart/contact_swapped.dart examples/dart/contact_named.dart
 ```
 
 `dart run examples/dart/checkout_compare.dart` compares both checkout versions in nine scenarios. In the new version `checkoutOrder` separates order validation from pricing. The checks run in priority order and the reasons for rejection are returned directly, without an object full of zero totals. Zero findings alone do not mean that code reads better.
@@ -150,13 +154,29 @@ In `details_hidden.dart` the `bottom` field is computed from `source.top`. That 
 In `cart_subtle.dart` the service fee disappears when there is a delivery fee. `deliveryFee ?? 0 + serviceFee` reads like a sum but means `deliveryFee ?? (0 + serviceFee)`. Parentheses alone would fix the total, and `cart_plain.dart` also names the delivery fee:
 
 ```diff
-- return _total = subtotal + (deliveryFee ?? 0 + serviceFee);
+- final total = _total = subtotal + (deliveryFee ?? 0 + serviceFee);
+- return total;
 + final delivery = deliveryFee ?? 0;
 + _total = subtotal + delivery + serviceFee;
 + return _total;
 ```
 
-The write to `_total` gets its own row, because `return _total = ...` is easy to read as a comparison or a plain result. `describe` returns the same text in both files. Editors color a string as one block, so the second version makes both decisions above it.
+The write to `_total` gets its own row, because `final total = _total = ...` looks like one declaration and hides that the cart changes. `describe` returns the same text in both files. Editors color a string as one block, so the second version makes both decisions above it.
+
+### Swapped arguments and repeated names
+
+In `contact_swapped.dart` the support card shows the phone number as the email address. All three parameters are strings, so the compiler accepts any order. With named parameters in `contact_named.dart` each value is next to its meaning:
+
+```diff
+- return contactCard('Support', '+1 555 0100', 'help@example.com');
++ return contactCard(
++   name: 'Support',
++   email: 'help@example.com',
++   phone: '+1 555 0100',
++ );
+```
+
+`/// The photo URL.` above `photoUrl` adds nothing. The second version says what `null` means there.
 
 ### Async calls
 

@@ -22,19 +22,17 @@ const OPERATORS: [&str; 26] = [
     "&&=", "||=", ":=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=", "::",
 ];
 
-/// `final next = _value = value` and `return _value = value`.
-fn hidden_in_statement(code: &str) -> usize {
-    let declared = code.matches("= ").nth(1).is_some()
+/// `final next = _value = value`. A cache such as `return _value = value` is a
+/// common idiom and reads as one step.
+fn hidden_in_declaration(code: &str) -> bool {
+    code.matches("= ").nth(1).is_some()
         && pattern!(concat!(
             r"^\s*(?!(?:else|return|yield|await|type|case|if)\b)",
             r"[A-Za-z_$@][\w$.<>?,\[\] ]*\s[\w$]+(?:: [^=]*)? = ",
             target!(),
             write!()
         ))
-        .is_match(code);
-    let returned = code.contains("return ")
-        && pattern!(concat!(r"\breturn\s+", target!(), write!())).is_match(code);
-    usize::from(declared) + usize::from(returned)
+        .is_match(code)
 }
 
 struct Frame {
@@ -102,7 +100,7 @@ pub fn check(lines: &[Line], reporter: &mut Reporter, conditions: bool) {
         let in_condition = if conditions { open.count(code) } else { 0 };
         reporter.report(
             "hidden-write",
-            hidden_in_statement(code) + in_condition,
+            usize::from(hidden_in_declaration(code)) + in_condition,
             (row, row),
             "A value changes in the middle of a statement about something else",
             "Move the write to its own row and keep the evaluation order.",

@@ -2,7 +2,8 @@ class Cart {
   int _total = 0;
 
   int update(int subtotal, {int? deliveryFee, required int serviceFee}) {
-    return _total = subtotal + (deliveryFee ?? 0 + serviceFee);
+    final total = _total = subtotal + (deliveryFee ?? 0 + serviceFee);
+    return total;
   }
 
   String describe({required int count, required bool isGift}) {

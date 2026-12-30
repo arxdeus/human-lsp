@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::{Map, Value};
 
 /// A rule reports when its measurement exceeds the limit.
-pub const DEFAULT_LIMITS: [(&str, usize); 43] = [
+pub const DEFAULT_LIMITS: [(&str, usize); 45] = [
     ("nesting", 3),
     ("visual-indent", 16),
     ("line-width", 100),
@@ -49,6 +49,8 @@ pub const DEFAULT_LIMITS: [(&str, usize); 43] = [
     ("unclear-precedence", 0),
     ("hidden-write", 0),
     ("logic-in-string", 1),
+    ("echo-doc", 0),
+    ("swappable-parameters", 2),
 ];
 
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;

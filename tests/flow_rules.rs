@@ -471,8 +471,6 @@ fn writes_inside_other_statements_are_reported() {
         "final next = _value = value;",
         "final session = _sessions[id] = open(id);",
         "Session next = _session = open();",
-        "return _receipt = receipt;",
-        "if (done) return _count += 1;",
         "if ((user = next()) != null) show(user);",
         "if (index++ < count) show();",
     ] {
@@ -483,8 +481,6 @@ fn writes_inside_other_statements_are_reported() {
         hidden("if (isReady &&\n    (user = next()) != null) {\n  show(user);\n}"),
         [(1, 2)]
     );
-    let field = "return $this->total = $sum;";
-    assert_eq!(measured("hidden-write", field, "a.php"), [(1, 1)]);
 }
 
 #[test]
@@ -493,6 +489,9 @@ fn plain_writes_loops_and_caches_are_not_hidden() {
         "first = second = null;",
         "final list = _listeners ??= [];",
         "return _instance ??= create();",
+        "return _receipt = receipt;",
+        "return _sizes[key] = measure(key);",
+        "if (done) return _count += 1;",
         "final paint = Paint()..color = red;",
         "final paint = shared..color = red;",
         "return Box(child)..size = size;",
@@ -556,4 +555,152 @@ fn strings_hide_logic_when_one_interpolation_decides_twice() {
     }
     let plain = "log('${a ?? b ?? c}');";
     assert!(measured("logic-in-string", plain, "a.js").is_empty());
+}
+
+#[test]
+fn documentation_echoes_only_when_every_word_is_in_the_declaration() {
+    let echoes = |source: &str, filename: &str| measured("echo-doc", source, filename);
+    for source in [
+        "/// Current swipe state.\nSwipeState get swipeState => _state;",
+        "/// The [CloseButton]'s tooltip.\nString get closeButtonTooltip;",
+        "/// The list of [Marker]s.\nfinal List<Marker> markers;",
+        "/// Loads the user by id.\nFuture<User> loadUserById(int id) {",
+        "/// The photo URL.\nfinal String? photoUrl;",
+        "/// HTTP server\n@visibleForTesting\nfinal HTTPServer _server;",
+        "/** The display name. */\nfinal String displayName;",
+    ] {
+        assert_eq!(echoes(source, "a.dart"), [(1, 1)], "{source}");
+    }
+    assert_eq!(
+        echoes(
+            "/// The kind of error.\n#[serde(skip)]\nkind: ErrorKind,",
+            "a.rs"
+        ),
+        [(1, 1)]
+    );
+    for source in [
+        "/// Width in logical pixels.\nfinal double width;",
+        "/// Null when the photo is missing.\nfinal String? photo;",
+        "/// The width or null.\nfinal double? width;",
+        "/// The name.\n///\n/// Shown in chat.\nfinal String name;",
+        "/// Shown in chat.\n/// The name.\nfinal String name;",
+        "/// Größe.\nfinal String name;",
+        "/// {@macro app.name}\nfinal String name;",
+        "// The name.\nfinal String name;",
+        "/// The name.\n\nfinal String name;",
+        "//// The name.\nfinal String name;",
+        "/// The name.",
+    ] {
+        assert!(echoes(source, "a.dart").is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn neighboring_parameters_of_one_type_can_be_swapped() {
+    let swappable = |source: &str, filename: &str| {
+        measured("swappable-parameters", source, filename)
+            .iter()
+            .map(|found| found.0)
+            .collect::<Vec<_>>()
+    };
+    for (source, filename, count) in [
+        (
+            "String card(String name, String email, String phone) {",
+            "a.dart",
+            3,
+        ),
+        (
+            "void send(\n  Map<String, int> to,\n  Map<String, int> cc,\n  Map<String, int> bcc, {\n  int retries = 0,\n}) {",
+            "a.dart",
+            3,
+        ),
+        (
+            "Color? pick(Color? base, Color? active, [Color? hover, Color? off = red]) {",
+            "a.dart",
+            4,
+        ),
+        (
+            "@override\nvoid f() {}\nvoid g(int size, int level, int limit) {}",
+            "a.dart",
+            3,
+        ),
+        (
+            "User(@Nullable String id, final String name, String icon) {",
+            "a.java",
+            3,
+        ),
+        (
+            "constructor(private from: string, private to: string, body?: string) {",
+            "a.ts",
+            3,
+        ),
+        (
+            "def move(self, source: str, target: str, owner: str = '') -> None:",
+            "a.py",
+            3,
+        ),
+        (
+            "fn link<T>(source: &str, target: &str, owner: &str) {",
+            "a.rs",
+            3,
+        ),
+        (
+            "fun link(source: String, target: String, owner: String) {",
+            "a.kt",
+            3,
+        ),
+    ] {
+        assert_eq!(
+            swappable(&format!("{source}}}"), filename),
+            [count],
+            "{source}"
+        );
+    }
+    for (source, filename) in [
+        ("void f(String name, String email, int age) {}", "a.dart"),
+        (
+            "void f({String? a1, String? name, String? icon}) {}",
+            "a.dart",
+        ),
+        ("DateTime f(int year, int month, int day) {}", "a.dart"),
+        (
+            "void f(double x1, double y1, double x2, double y2) {}",
+            "a.dart",
+        ),
+        ("double f(double a, double b, double t) {}", "a.dart"),
+        (
+            "String f(String part1, String part2, String part3) {}",
+            "a.dart",
+        ),
+        (
+            "@override\n@Deprecated('old')\nvoid f(int size, int level, int limit) {}",
+            "a.dart",
+        ),
+        ("f(await load, await save, await close);", "a.dart"),
+        ("f(total + size, total + level, total + limit);", "a.dart"),
+        (
+            "f([if (a) build(), if (b) build(), if (c) build()]);",
+            "a.dart",
+        ),
+        ("final (int size, int level, int limit) = entry;", "a.dart"),
+        (
+            "final f = (int size, int level, int limit) => size;",
+            "a.dart",
+        ),
+        (
+            "final void Function(int size, int level, int limit) f;",
+            "a.dart",
+        ),
+        ("f(lambda: size, lambda: level, lambda: limit)", "a.py"),
+        (
+            "def f(size: int, *, level: int, limit: int, step: int): pass",
+            "a.py",
+        ),
+        ("f(a ? b : c, d ? b : c, e ? b : c);", "a.ts"),
+        ("func f(size: Int, level: Int, limit: Int) {}", "a.swift"),
+    ] {
+        assert!(swappable(source, filename).is_empty(), "{source}");
+    }
+    let message = &check("void f(int size, int level, int limit) {}")[0].message;
+    assert!(message.contains("neighboring int parameters"), "{message}");
 }

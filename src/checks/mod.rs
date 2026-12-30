@@ -7,6 +7,7 @@ mod chains;
 mod context;
 mod continuations;
 mod declarations;
+mod docs;
 mod flags;
 mod guards;
 mod layout;
@@ -14,6 +15,7 @@ mod names;
 mod negated;
 mod negative;
 mod nulls;
+mod parameters;
 mod precedence;
 mod repetition;
 mod siblings;
@@ -91,6 +93,30 @@ pub fn analyze(source: &str, options: Options) -> Vec<Diagnostic> {
     if report.active("hidden-write") && !is(&[".sql"], &["sql"]) {
         let declares = is(&[".rb", ".php"], &["ruby", "php"]);
         writes::check(&lines, report, !declares);
+    }
+    if report.active("echo-doc") && (source.contains("///") || source.contains("/**")) {
+        docs::check(&lines, report);
+    }
+    // Swift shows the names in every call, so its parameters cannot be swapped.
+    let style = if is(&[".dart"], &["dart"]) {
+        Some(parameters::Style::Dart)
+    } else if is(&[".java"], &["java"]) {
+        Some(parameters::Style::Java)
+    } else if is(
+        &[".ts", ".tsx", ".cts", ".mts"],
+        &["typescript", "typescriptreact"],
+    ) {
+        Some(parameters::Style::TypeScript)
+    } else if is(
+        &[".py", ".rs", ".kt", ".kts"],
+        &["python", "rust", "kotlin"],
+    ) {
+        Some(parameters::Style::Announced)
+    } else {
+        None
+    };
+    if let Some(style) = style.filter(|_| report.active("swappable-parameters")) {
+        parameters::check(&lines, report, style);
     }
     if report.active("logic-in-string") && source.contains("${") {
         strings::check(&lines, report);

@@ -254,6 +254,11 @@ fn dart_examples_clear_their_warnings_after_refactoring() {
             "cart_plain",
             &["hidden-write", "unclear-precedence", "logic-in-string"],
         ),
+        (
+            "contact_swapped",
+            "contact_named",
+            &["echo-doc", "swappable-parameters"],
+        ),
     ] {
         let uri = "file:///example.dart";
         let (code, messages) = serve(&[
